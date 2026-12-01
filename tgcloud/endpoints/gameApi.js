@@ -30,6 +30,27 @@ async function handle(input, ctx) {
   if (input && 'char' in input) { input = {...input}; delete input.char; }
   if (JSON.stringify(input || {}).length > 1126400) return {status: 413, body: {error: 'Слишком большой запрос.'}};
   const at = Date.now();
+  // Admin: the bot's public profile (name, short description, description) — what people see before pressing «Start»
+  if (input?.path === '/api/admin/bot-profile' && user.id === ADMIN_TELEGRAM_ID) {
+    const b = input.body || {}, out = {};
+    for (const lang of b.langs || ['', 'ru']) {
+      const lc = lang ? {language_code: lang} : {};
+      try {
+        if (b.name) out['name:' + lang] = await api.setMyName({name: b.name, ...lc});
+        if (b.short) out['short:' + lang] = await api.setMyShortDescription({short_description: b.short, ...lc});
+        if (b.description) out['desc:' + lang] = await api.setMyDescription({description: b.description, ...lc});
+        out['now:' + lang] = {name: (await api.getMyName(lc)).name, short: (await api.getMyShortDescription(lc)).short_description, description: (await api.getMyDescription(lc)).description};
+      } catch (error) { out['error:' + lang] = error?.description || String(error); }
+    }
+    return {status: 200, body: out};
+  }
+  // Channel subscription reward: the server asks Telegram whether this account is in the channel (the client cannot fake it)
+  if (input?.path === '/api/ae-sub/claim' || input?.path === '/api/ae-sub') {
+    let member = false;
+    try { const m = await api.getChatMember({chat_id: '@Aethelgardo', user_id: tgUser.id}); member = ['member', 'administrator', 'creator'].includes(m.status) || (m.status === 'restricted' && m.is_member === true); }
+    catch (error) { console.error('sub check failed', error?.description || error?.code); }
+    input = {...input, __subscribed: member};
+  }
   if (String(input?.path || '').startsWith('/api/ae-save')) { try { return await handleCloudSave(input, user.id, user.id === ADMIN_TELEGRAM_ID); } catch (error) { console.error('cloud save failed', error?.code || error?.name); return {status: 500, body: {error: 'Облачное сохранение недоступно.'}}; } }
   try {
     const reply = await nativeTransactions.update(PRODUCTION_DOCUMENT, async world => {

@@ -2349,7 +2349,7 @@
     const go = fn => () => { closePanel(); setTimeout(fn, 200); };
     const item = (icon, title, sub, fn, hot) => h('button', {type: 'button', class: 'ae-bag-merge' + (hot ? ' ae-apk-gift' : ''), onclick: fn}, h('span', {class: 'ae-entry-icon'}, icon), h('span', {class: 'ae-grow'}, h('b', {}, title), h('small', {}, sub)), h('span', {class: 'ae-coop-go'}, '›'));
     openPanel('⚙️ Настройки', body => body.append(
-      item('📣', 'Канал с обновлениями', 't.me/Aethelgardo — новости, промокоды и события', () => { try { Telegram.WebApp.openTelegramLink('https://t.me/Aethelgardo'); } catch { window.open('https://t.me/Aethelgardo'); } }, true),
+      item('📣', 'Канал с обновлениями', 'Подпишитесь — Premium на сутки в подарок', go(() => openSub()), true),
       item('📰', 'Что нового', 'Все обновления игры', go(() => openNews())),
       item('🔔', 'Уведомления и почта', 'История событий и подарки', go(() => openInbox())),
       item('🔍', 'Интерфейс', 'Стиль, размер и эффекты боя', go(() => openUiScale())),
@@ -4958,6 +4958,37 @@
     }, () => row.remove());
     return row;
   }
+  // ---------- 📣 reward for subscribing to the channel (server checks the subscription with Telegram: tgcloud/lib/sub.js) ----------
+  const subPendKey = () => 'aeth_sub_pending_' + uid(), subDoneKey = () => 'aeth_sub_done_' + uid();
+  const openChannel = () => { try { Telegram.WebApp.openTelegramLink('https://t.me/Aethelgardo'); } catch { window.open('https://t.me/Aethelgardo'); } };
+  async function claimSub(btn) {
+    let op; try { op = JSON.parse(localStorage.getItem(subPendKey()) || 'null')?.op; } catch {} op ||= uuid4(); localStorage.setItem(subPendKey(), JSON.stringify({op}));
+    if (btn) btn.disabled = true;
+    try {
+      const r = await api('/api/ae-sub/claim', 'POST', {operationId: op});
+      if (!localStorage.getItem(subDoneKey())) { const parts = grantReward(r.gifts || {}); localStorage.setItem(subDoneKey(), op); toast(`📣 Спасибо за подписку! ${parts.join(', ')}`); sfx.play('coins'); B()?.sound?.playVictory?.(); setTimeout(() => checkPremium(), 800); }
+      localStorage.removeItem(subPendKey()); openSub(); return true;
+    } catch (e) { if (/уже получена/i.test(String(e?.message || ''))) localStorage.removeItem(subPendKey()); toast(cleanError(e)); if (btn) btn.disabled = false; return false; }
+  }
+  function openSub() {
+    openPanel('📣 Канал Аэтельгарда', body => {
+      const box = h('div', {}, h('p', {class: 'ae-empty'}, 'Загрузка…')); body.append(box);
+      api('/api/ae-sub').then(d => {
+        box.replaceChildren(h('p', {class: 'ae-note'}, 'В канале — обновления, события, промокоды и итоги сезона. Подпишитесь — и заберите подарок: один раз на аккаунт.'),
+          h('div', {class: 'ae-card ae-apk-gift'}, h('b', {}, '🎁 Подарок за подписку'), h('div', {class: 'ae-sub'}, giftParts(d.gift).join(' · '))),
+          d.claimed ? h('div', {class: 'ae-pill'}, '✅ Подарок получен — спасибо, что вы с нами!')
+            : h('div', {class: 'ae-grid2'}, h('button', {type: 'button', class: 'ae-btn', onclick: openChannel}, '📣 Открыть канал'),
+                h('button', {type: 'button', class: 'ae-btn ae-primary', onclick: ev => claimSub(ev.currentTarget)}, d.subscribed ? '🎁 Забрать подарок' : '✅ Проверить и забрать')));
+      }, e => box.replaceChildren(h('p', {class: 'ae-empty'}, cleanError(e))));
+    }, {cls: 'ae-hq-panel'});
+  }
+  // offered once to heroes from level 3, when nothing else is on the screen
+  setInterval(async () => {
+    const p = me(); if (!p || (p.level || 1) < 3 || document.hidden || document.documentElement.hasAttribute('data-in-combat') || document.querySelector('.ae-panel, .ae-story, [role=dialog], .ae-relink')) return;
+    const k = 'aeth_sub_offer_' + uid(); if (localStorage.getItem(k) || localStorage.getItem(subDoneKey())) return; localStorage.setItem(k, '1');
+    try { const d = await api('/api/ae-sub'); if (!d.claimed) popup({icon: '📣', text: 'Подпишитесь на канал игры — и получите Premium на сутки, 500 🪙 и 50 ⚡!', act: 'Забрать', fn: () => openSub()}); } catch {}
+  }, 20e3);
+  setTimeout(() => { try { if (JSON.parse(localStorage.getItem(subPendKey()) || 'null')?.op) claimSub(); } catch {} }, 11000);
   // ---------- 🎁 Daily login reward: a 7-day calendar, one reward a day per Telegram account ----------
   const dailyDoneKey = () => 'aeth_daily_done_' + uid(), dailyPendKey = () => 'aeth_daily_pending_' + uid();
   const dailyDone = () => { try { return new Set(JSON.parse(localStorage.getItem(dailyDoneKey()) || '[]')); } catch { return new Set(); } };
@@ -5042,7 +5073,7 @@
     const head = document.querySelector('[data-ae-cls-legend]'); if (!head || document.querySelector('[data-ae-char-back]')) return;
     head.before(h('button', {type: 'button', class: 'ae-btn ae-wide ae-char-back', 'data-ae-char-back': '1', onclick: () => switchChar(0)}, '↩ Вернуться к основному персонажу'));
   }, 800);
-  const AE_GROUP = [['season', 'Сезон 1', () => openSeason()], ['mentor', 'Наставничество', () => openMentor()], ['profile', 'Профиль', () => openProfile()], ['gift', 'Награда за вход', () => openDaily()], ['path', 'Путь новичка', () => openPath()], ['chars', 'Персонажи', () => openChars()], ['news', 'Что нового', openNews], ['horde', 'Орда', () => openHorde()], ['coop', 'Кооп', openCoop], ['duel', 'Дуэли', () => openDuel()], ['quests', 'Кооп и PvP задания', () => openSpecialQuests()], ['merge', 'Объединение', openMerge],
+  const AE_GROUP = [['season', 'Сезон 1', () => openSeason()], ['mentor', 'Наставничество', () => openMentor()], ['profile', 'Профиль', () => openProfile()], ['gift', 'Награда за вход', () => openDaily()], ['news', 'Канал: подарок за подписку', () => openSub()], ['path', 'Путь новичка', () => openPath()], ['chars', 'Персонажи', () => openChars()], ['news', 'Что нового', openNews], ['horde', 'Орда', () => openHorde()], ['coop', 'Кооп', openCoop], ['duel', 'Дуэли', () => openDuel()], ['quests', 'Кооп и PvP задания', () => openSpecialQuests()], ['merge', 'Объединение', openMerge],
     ['friends', 'Друзья', () => openFriends()], ['invite', 'Пригласить друга', () => openInvite()], ['promo', 'Промокод', openPromo], ['wiki', 'Вики', openWiki], ['scale', 'Интерфейс: стиль и размер', () => openUiScale()], ['coll', 'Коллекция', () => openCollection()], ['cloud', 'Перенос героя', () => openCloudPanel()], ['phone', 'Приложение Android', () => openApkInfo()]];
   // Switch the game's interface style (the game's own switch lives in the Telegram settings button / desktop top bar).
   function switchStyle(k, label) {
@@ -5273,6 +5304,7 @@
   function paintRegistration() {
     const reg = document.querySelector('.registration-screen'); if (!reg) return;
     reg.classList.add('ae-reg');
+    const title = reg.firstElementChild?.firstElementChild; if (title && !title.querySelector('.ae-reg-hook')) title.append(h('div', {class: 'ae-reg-hook'}, '⚡ Ты пал в бою — боги вернули твою душу. Пробуди силу и пройди путь от ранга D до SSS!'));
     const inp = reg.querySelector('input[type=text]');
     if (inp && !inp.dataset.aeName) {
       inp.dataset.aeName = '1'; inp.setAttribute('enterkeyhint', 'done'); inp.setAttribute('autocomplete', 'off'); inp.maxLength = 24;
@@ -6903,7 +6935,7 @@ html[data-in-combat] div:has(>section.notification-onboarding-dialog){display:no
 .registration-screen.ae-reg>div>div:has(>input)::after{content:"Нажмите на поле и введите своё имя — его увидят другие игроки.";display:block;margin-top:6px;font:500 11px system-ui,sans-serif;opacity:.7}
 .registration-screen.ae-reg input[data-ae-name]{font-size:17px!important;padding:12px 14px!important;border-color:#c9a35a!important}
 .registration-screen.ae-reg .registration-hero-art{order:2;width:100%!important;max-width:360px!important;margin:0 auto!important;height:240px!important;max-height:240px;aspect-ratio:auto!important;background:#0a0f1d!important}.registration-screen.ae-reg .registration-hero-art.ae-has-art>img:not(.ae-reg-art){display:none!important}.registration-screen.ae-reg .registration-hero-art img.ae-reg-art{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;object-fit:cover!important;object-position:center 15%!important;opacity:1!important;z-index:0}.registration-screen.ae-reg .registration-hero-art>div{z-index:1}
-.ae-reg-name{position:absolute;top:10px;left:12px;right:12px;font:900 20px Georgia,serif;color:#ffe6a8;text-shadow:0 2px 8px #000,0 0 18px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ae-reg-name.is-empty{opacity:.55;font-style:italic}
+.ae-reg-hook{margin:8px auto 0;max-width:340px;padding:8px 12px;border-radius:12px;border:1px solid #c9a35a66;background:#c9a35a14;font:700 12.5px/1.35 system-ui,sans-serif;color:#ffe6a8}.ae-reg-name{position:absolute;top:10px;left:12px;right:12px;font:900 20px Georgia,serif;color:#ffe6a8;text-shadow:0 2px 8px #000,0 0 18px #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ae-reg-name.is-empty{opacity:.55;font-style:italic}
 .registration-screen.ae-reg>div>div:has(.grid){order:3}
 .registration-screen.ae-reg>div>div.rounded-xl{order:4}
 .registration-screen.ae-reg>div>button.ui-primary{order:5;position:sticky;bottom:8px;z-index:5;box-shadow:0 -10px 24px #07090e,0 6px 18px #000a;font-size:16px!important;padding:15px!important}
@@ -7125,5 +7157,5 @@ html[data-in-combat] .fantasy-shell-nav .game-nav-item+.game-nav-item::before{co
 @keyframes aeIn{from{opacity:0}}@keyframes aeZoom{from{transform:scale(1.12)}to{transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.ae-story,.ae-story-card img{animation:none}.ae-confetti{display:none}}`;
   document.head.append(h('style', {id: 'ae-styles'}, css));
-  window.__aethOpen = {board: () => openBoard(), path: () => openPath(), daily: () => openDaily(), chars: () => openChars(), stats: () => openAdminStats(), card: (id, n) => openPlayerCard(id, n), auction: t => openAuction(t || "all"), settings: () => openTgSettings(), ui: () => openUiScale(), coop: () => openCoop(), companions: () => openCompanions(), clanFort: () => openClanHQ("fort"), lands: () => openClanHQ("lands"), collection: () => openCollection(), wild: () => openClanHQ('wild'), promoAdmin: () => openPanel('🎟️ Промокоды', b => b.append(adminPromoBlock())), newsAdmin: () => openPanel('📰 Новости', b => b.append(adminNewsBlock())), mailAdmin: () => openPanel('✉️ Почта', b => b.append(adminMailBlock())), inbox: openInbox, merge: openMerge, friends: openFriends, coop: openCoop, wiki: openWiki, duel: openDuel, promo: openPromo, pulse: socialPulse, horde: () => openHorde(), profile: () => openProfile(), card: (id, name) => openPlayerCard(id, name), stats: () => openAdminStats(), quests: () => openSpecialQuests(), invite: () => openInvite(), clanHQ: t => openClanHQ(t), clanRaid: () => openClanRaid(), clanSearch: () => openClanSearch(), auction: t => openAuction(t), wallet: n => openMarketWallet(n), shareItem: it => openShareItem(it), clanDonate: () => openClanDonate(), clanDeposit: () => openClanDeposit(), gems: t => openGems(t), legend: () => makeLegendary(me()), gear: r => makeGear(me(), r)};
+  window.__aethOpen = {sub: () => openSub(), board: () => openBoard(), path: () => openPath(), daily: () => openDaily(), chars: () => openChars(), stats: () => openAdminStats(), card: (id, n) => openPlayerCard(id, n), auction: t => openAuction(t || "all"), settings: () => openTgSettings(), ui: () => openUiScale(), coop: () => openCoop(), companions: () => openCompanions(), clanFort: () => openClanHQ("fort"), lands: () => openClanHQ("lands"), collection: () => openCollection(), wild: () => openClanHQ('wild'), promoAdmin: () => openPanel('🎟️ Промокоды', b => b.append(adminPromoBlock())), newsAdmin: () => openPanel('📰 Новости', b => b.append(adminNewsBlock())), mailAdmin: () => openPanel('✉️ Почта', b => b.append(adminMailBlock())), inbox: openInbox, merge: openMerge, friends: openFriends, coop: openCoop, wiki: openWiki, duel: openDuel, promo: openPromo, pulse: socialPulse, horde: () => openHorde(), profile: () => openProfile(), card: (id, name) => openPlayerCard(id, name), stats: () => openAdminStats(), quests: () => openSpecialQuests(), invite: () => openInvite(), clanHQ: t => openClanHQ(t), clanRaid: () => openClanRaid(), clanSearch: () => openClanSearch(), auction: t => openAuction(t), wallet: n => openMarketWallet(n), shareItem: it => openShareItem(it), clanDonate: () => openClanDonate(), clanDeposit: () => openClanDeposit(), gems: t => openGems(t), legend: () => makeLegendary(me()), gear: r => makeGear(me(), r)};
 })();

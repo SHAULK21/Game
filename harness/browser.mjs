@@ -26,6 +26,7 @@ export async function launch({engine = './engine-patched.js', userId = 437290420
     // several heroes on one account: the same translation as tgcloud/endpoints/gameApi.js
     const A = await import('../tgcloud/lib/alts.js'), slot = input.char == null ? 0 : Number(input.char);
     if ('char' in input) { input = {...input}; delete input.char; }
+    if (String(input.path || '').startsWith('/api/ae-sub')) input = {...input, __subscribed: process.env.AE_SUB === '1'};
     const userIdX = slot ? A.charId(userId, slot) : userId;
     { const den = A.slotDenied(world, userId, slot, Date.now()); if (den) return den; A.syncAccount(world, userIdX); const ch = A.handleChars(world, input, userId, slot, Date.now()); if (ch) return ch; }
     const user = {id: userIdX, displayName: 'Admin', username: slot ? undefined : 'admin'};
