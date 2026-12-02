@@ -9,3 +9,4 @@ harness/engine-patched.js
 capabilities.json
 backups/
 .apk-signing-secrets.txt
+media/daily/
