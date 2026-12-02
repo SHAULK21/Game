@@ -1,4 +1,5 @@
 import {placeOf} from './clanPlus.js';
+import {isNpc} from './npc.js';
 import {accountIds} from './alts.js';
 import {COMP_TITLES, compCtx} from './companions.js';
 import {SEASON_TITLES, seasonAwards} from './season.js';
@@ -200,9 +201,11 @@ export function handleProfileRequest(world, input, user, now) {
     const id = String(input.path.split('?')[1]?.match(/id=(\d+)/)?.[1] || body.id || '');
     const prof = publicProfile(world, id, now); return prof ? ok({profile: {...prof, gear: gearOf(world, id)}}) : fail('Игрок не найден.', 404);
   }
+  // «NEW» in the rating: a real hero created within the last 7 days
+  const isNewHero = (w, id, t) => { if (isNpc(id)) return false; const pl = rows(w, 'players').find(x => same(x.telegram_id, id)); const c = Date.parse(pl?.created_at || 0) || 0; return !!c && t - c < 7 * 864e5; };
   if (method === 'POST' && path === '/api/ae-profile/batch') {
     const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 40).map(String);
-    return ok({profiles: ids.map(id => publicProfile(world, id, now)).filter(Boolean).map(p => ({id: p.id, app: p.app, color: p.look?.color !== 'default' ? p.look?.color : undefined, title: p.title, avatar: p.avatar.src, asc: p.asc?.rank || null, clan: p.clan?.tag || null, clanPlace: p.clan ? placeOf(world, p.clan.id, now) : null, emblem: p.clan?.emblem || null}))});
+    return ok({profiles: ids.map(id => publicProfile(world, id, now)).filter(Boolean).map(p => ({id: p.id, app: p.app, color: p.look?.color !== 'default' ? p.look?.color : undefined, title: p.title, avatar: p.avatar.src, asc: p.asc?.rank || null, clan: p.clan?.tag || null, clanPlace: p.clan ? placeOf(world, p.clan.id, now) : null, emblem: p.clan?.emblem || null, isNew: isNewHero(world, p.id, now)}))});
   }
   let pr = profileRow(world, me); if (!pr && method === 'POST') { pr = {u: me}; rows(world, 'ae_profiles').push(pr); }
   if (path === '/api/ae-profile/league') {
