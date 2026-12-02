@@ -32,8 +32,8 @@
 
 ## Куда подать (по порядку пользы)
 
-1. **Telegram App Center / tApps Center** (официальный каталог мини-приложений) — https://www.tapps.center → «Submit app». Нужны: ссылка на бота, иконка 512×512, 3–5 скриншотов, описание выше.
-2. **TgBotList** — https://telegram-bot-list.com → «Log in with Telegram» → «Submit your bot» → @Aethelgardr_RPG_Bot. После добавления: «Update from Telegram» подтянет новое описание бота. Конкурент «Врата Перерождения» там: 26,4 тыс. пользователей.
+1. **Telegram Apps Center** — сайт tapps.center не открывается (02.12.2026). Подача через бота модерации Telegram: https://t.me/app_moderation_bot (по сторонним гайдам; официального подтверждения нет). Порядок: https://docs.ton.org/v3/guidelines/dapps/tma/guidelines/publishing. Нужны: ссылка на бота, иконка 512×512, 3–5 скриншотов, описание выше. Запасной список: https://github.com/telesearch/Telegram-Mini-Apps-List
+2. **TgBotList** — ✅ добавлен 01.12.2026, владелец подтверждён. Категорию Games уточнить в «Manage» или через поддержку (info@telegram-bot-list.com). Платное размещение «Ad in the catalog» ≈ $15. После добавления: «Update from Telegram» подтянет новое описание бота. Конкурент «Врата Перерождения» там: 26,4 тыс. пользователей.
 3. **@BotsArchive / @StoreBot и похожие каталоги-боты в самом Telegram** — открыть бота, нажать «Добавить бота», вставить @Aethelgardr_RPG_Bot и описание.
 4. **Каталоги каналов (TGStat, Telemetr)** — добавить канал t.me/Aethelgardo: его станут находить через поиск каналов про игры.
 
