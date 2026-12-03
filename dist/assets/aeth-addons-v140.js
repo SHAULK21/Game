@@ -2359,7 +2359,7 @@
       item('👤', 'Профиль', 'Титулы, аватарка и баннер', go(() => openProfile())),
       item('👥', 'Персонажи', 'До 3 героев на одном аккаунте', go(() => openChars())),
       item('🎁', 'Награда за вход', 'Заходите каждый день — на 7-й день Premium', go(() => openDaily())),
-      item('🧭', 'Путь новичка', '7 шагов с наградами для нового героя', go(() => openPath())),
+      item('🧭', 'Путь новичка', '9 шагов с наградами для нового героя', go(() => openPath())),
       item('🔔', 'Сообщения от бота', 'Включить или выключить напоминания', go(() => openInbox('events')))));
   }
   try { const sb = !isApk && window.Telegram?.WebApp?.SettingsButton; if (sb && Telegram.WebApp.isVersionAtLeast?.('7.0')) { sb.onClick(() => openTgSettings()); sb.show(); } } catch (e) { console.warn('ae settings button', e); }
@@ -2604,8 +2604,11 @@
   async function loadNicks() {
     if (Date.now() - nickLoaded < 60000) return; nickLoaded = Date.now();
     try { const [lb, chat] = await Promise.all([api('/api/leaderboard').catch(() => ({players: []})), api('/api/chat/global').catch(() => ({messages: []}))]);
-      for (const p of lb.players || []) if (p.character_name) nickMap.set(p.character_name.trim(), String(p.telegram_id));
-      for (const m of chat.messages || []) if (m.display_name) nickMap.set(m.display_name.trim(), String(m.telegram_id)); } catch {}
+      // a name shared by several players (e.g. «Игрок») cannot be told apart: such names are not decorated at all
+      const seen = new Map(), add = (n, id) => { n = String(n || '').trim(); if (!n) return; const was = seen.get(n); seen.set(n, was && was !== String(id) ? '' : String(id)); };
+      for (const p of lb.players || []) add(p.character_name, p.telegram_id);
+      for (const m of chat.messages || []) add(m.display_name, m.telegram_id);
+      nickMap = new Map([...seen].filter(([, id]) => id)); } catch {}
   }
   function decorateNicks() {
     const scope = [...document.querySelectorAll('main, .game-dialog-backdrop, .bottom-sheet-backdrop')].filter(s => /Общий чат|Рейтинг|Таблица|Кланы|Чат/.test(s.textContent || ''));
@@ -4917,7 +4920,7 @@
   }
   setInterval(() => { try { paintPathPill(); } catch {} }, 1000);
   const goNav = t => () => { closePanel(); setTimeout(() => [...document.querySelectorAll('nav button, nav a')].find(b => (b.textContent || '').includes(t))?.click(), 200); };
-  const PATH_GO = {win: ['Охота', goNav('Охота')], stats: ['Герой', goNav('Герой')], gear: ['Сумка', goNav('Сумка')], town: ['Поселение', () => { const has = [...document.querySelectorAll('nav button, nav a')].some(b => (b.textContent || '').includes('Поселение')); if (has) return goNav('Поселение')(); goNav('Мир')(); setTimeout(() => toast('🏘️ В «Мире» отправьтесь в Поселение — дорога займёт немного времени.'), 700); }], daily: ['Награда', () => openDaily()], level5: ['Охота', goNav('Охота')]};
+  const PATH_GO = {win: ['Охота', goNav('Охота')], stats: ['Герой', goNav('Герой')], gear: ['Сумка', goNav('Сумка')], town: ['Поселение', () => { const has = [...document.querySelectorAll('nav button, nav a')].some(b => (b.textContent || '').includes('Поселение')); if (has) return goNav('Поселение')(); goNav('Мир')(); setTimeout(() => toast('🏘️ В «Мире» отправьтесь в Поселение — дорога займёт немного времени.'), 700); }], daily: ['Награда', () => openDaily()], channel: ['Канал', () => openSub()], bot: ['Бот', () => { try { Telegram.WebApp.openTelegramLink('https://t.me/Aethelgardr_RPG_Bot?start=notify'); } catch { window.open('https://t.me/Aethelgardr_RPG_Bot?start=notify'); } setTimeout(() => openInbox('events'), 400); }], level5: ['Охота', goNav('Охота')]};
   async function claimPath(step) {
     let pend; try { pend = JSON.parse(localStorage.getItem(pathKey('pending')) || 'null'); } catch { pend = null; }
     const op = pend?.step === step ? pend.op : uuid4(); localStorage.setItem(pathKey('pending'), JSON.stringify({step, op}));
@@ -4935,7 +4938,7 @@
       const s = pathState;
       if (!s) { body.append(h('p', {class: 'ae-empty'}, 'Загрузка…')); loadPath(true).then(() => openPanelState && openPath()); return; }
       if (!s.eligible) { body.append(h('p', {class: 'ae-note'}, s.finished ? '🎉 Путь новичка пройден — все награды получены. Удачи в королевстве!' : 'Путь новичка — для героев до 10 уровня.')); return; }
-      body.append(h('p', {class: 'ae-note'}, 'Семь шагов, чтобы освоиться в Аэтельгарде. За каждый — награда, а за 5 уровень — 👑 Premium на сутки: автобой, офлайн-добыча и другие удобства.'),
+      body.append(h('p', {class: 'ae-note'}, 'Девять шагов, чтобы освоиться в Аэтельгарде. За каждый — награда, а за 5 уровень — 👑 Premium на сутки: автобой, офлайн-добыча и другие удобства.'),
         h('div', {class: 'ae-path-bar'}, h('i', {style: `width:${Math.round(100 * s.claimed / s.steps.length)}%`})));
       for (const st of s.steps) {
         const go = PATH_GO[st.id];

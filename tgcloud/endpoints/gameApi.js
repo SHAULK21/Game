@@ -78,6 +78,11 @@ async function handle(input, ctx) {
         displayName: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || 'Игрок',
         allowsWriteToPm: user.allows_write_to_pm === true}, {now: () => at, isAdmin: id => id === ADMIN_TELEGRAM_ID, startParam});
       seasonHook(world, user.id, input, response, at);
+      // the rating lists heroes only: an account that opened the game but never created a hero (or a deleted extra hero) is left out
+      if (String(input.path || '').split('?')[0] === '/api/leaderboard' && Array.isArray(response?.body?.players)) {
+        const named = new Set((world.tables.players || []).filter(x => x.character_name && String(x.character_name).trim()).map(x => String(x.telegram_id)));
+        response.body.players = response.body.players.filter(x => named.has(String(x.telegram_id)));
+      }
       validateNativeWorld(world); return response;
     }, {maxAttempts: input.path === '/api/admin/broadcasts' && String(input.method).toUpperCase() === 'POST' ? 32 : 8});
     if (input.path === '/api/admin/news' && reply.status < 300) reply.body.channel = await syncChannel(input, reply.body);

@@ -1,4 +1,4 @@
-// «Путь новичка»: 7 simple steps for a new hero's first 15 minutes, each with a small reward; the last one
+// «Путь новичка»: 9 simple steps for a new hero's first 15 minutes, each with a small reward; the last one
 // (level 5) gives a day of Premium. Per hero, offered while the hero is level 10 or lower (or has started the path).
 // The game client sees most steps (a won fight, spent stat points, a used skill, new gear, the settlement) and
 // reports them; the login reward and level 5 are checked here too. Rewards: like mail gifts (the client adds
@@ -20,6 +20,8 @@ export const PATH_STEPS = [
   {id: 'gear', icon: '🛡️', title: 'Новая вещь', hint: 'Откройте сумку и наденьте любую вещь из добычи.', gifts: {gold: 200}},
   {id: 'town', icon: '🏘️', title: 'Поселение', hint: 'Загляните в Поселение: там рынок, кузница, шахта, рыбалка и таверна.', gifts: {gold: 100, silver: 100}},
   {id: 'daily', icon: '🎁', title: 'Награда за вход', hint: 'Заберите награду за вход: «Меню» → «Награда за вход».', gifts: {energy: 30, arenaTickets: 1}},
+  {id: 'channel', icon: '📣', title: 'Канал игры', hint: 'Подпишитесь на канал @Aethelgardo и заберите подарок за подписку — там обновления, события и промокоды.', gifts: {gold: 150, energy: 20}},
+  {id: 'bot', icon: '🔔', title: 'Уведомления от бота', hint: 'Запустите бота и включите уведомления — он напомнит о награде за вход, энергии и подарках.', gifts: {gold: 150, energy: 20}},
   {id: 'level5', icon: '⭐', title: '5 уровень', hint: 'Сражайтесь с монстрами и выполняйте задания, чтобы достичь 5 уровня.', gifts: {premiumDays: 1, gold: 600, fragments: 2, energy: 50}},
 ];
 const CLIENT = new Set(['win', 'stats', 'skill', 'gear', 'town', 'level5']);
@@ -28,8 +30,11 @@ const MAX_LEVEL = 10;
 function rec(world, me) { return rows(world, 'ae_path').find(r => same(r.u, me)) || null; }
 function view(world, me, p, r) {
   const daily = (world.tables.ae_daily || []).some(x => same(x.u, realOf(me)));
+  const sub = (world.tables.ae_sub || []).some(x => same(x.u, realOf(me)));   // subscribed to the channel (checked with Telegram when the gift was taken)
+  const main = player(world, realOf(me)) || p, botOn = !!main.bot_started && main.notification_settings?.enabled === true;
   const steps = PATH_STEPS.map(s => {
-    const done = !!(r?.marks?.[s.id]) || (s.id === 'daily' && daily) || (s.id === 'level5' && (Number(p.level) || 1) >= 5);
+    const done = !!(r?.marks?.[s.id]) || (s.id === 'daily' && daily) || (s.id === 'level5' && (Number(p.level) || 1) >= 5)
+      || (s.id === 'channel' && sub) || (s.id === 'bot' && botOn);
     return {...s, done, claimed: !!r?.claimed?.[s.id]};
   });
   const finished = steps.every(s => s.claimed);

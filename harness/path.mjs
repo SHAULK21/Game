@@ -20,7 +20,7 @@ await p.screenshot({path: `path-${style}-0.png`});
 await p.evaluate(() => window.__aethOpen.daily()); await p.waitForTimeout(1200); await click(/Забрать награду дня/); await p.waitForTimeout(1500); await p.evaluate(() => document.querySelector('.ae-x')?.click());
 await p.waitForTimeout(4000);
 console.log('after town+daily:', await state());
-await p.evaluate(() => window.__aethOpen.path()); await p.waitForTimeout(1500); await p.screenshot({path: `path-${style}-1.png`});
+await p.evaluate(() => window.__aethOpen.path()); await p.waitForTimeout(1500); await p.screenshot({path: `path-${style}-1.png`}); console.log('steps:', await p.evaluate(() => [...document.querySelectorAll('.ae-path-step b')].map(b => b.textContent).join(' | ')), '| buttons:', await p.evaluate(() => [...document.querySelectorAll('.ae-path-step button')].map(b => b.textContent).join(',')));
 const g0 = await p.evaluate(() => window.__aethBridge.player.gold);
 for (let i = 0; i < 4; i++) { const ok = await p.evaluate(() => { const b = document.querySelector('.ae-path-step.is-ready button'); if (b) { b.click(); return true; } return false; }); if (!ok) break; await p.waitForTimeout(1500); }
 console.log('claimed:', await state(), '| gold', g0, '→', await p.evaluate(() => window.__aethBridge.player.gold));

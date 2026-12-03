@@ -41,7 +41,7 @@ export function returnReminders(world, now = Date.now()) {
     if (!heroes.length) {
       const age = now - (Date.parse(main.created_at || 0) || now);
       if (age > 2 * 3600e3 && age < 14 * DAY && !marked(tg, 'nohero')) { mark(tg, 'nohero');
-        send(tg, null, '⚔️', '⚔️ Вы заглянули в Аэтельгард, но ещё не создали героя.\n\nЭто займёт минуту: введите имя, выберите класс — и в бой! Новичков ждёт «Путь новичка»: 7 простых шагов с наградами, а за последний — 👑 Premium на сутки.', 'remind'); }
+        send(tg, null, '⚔️', '⚔️ Вы заглянули в Аэтельгард, но ещё не создали героя.\n\nЭто займёт минуту: введите имя, выберите класс — и в бой! Новичков ждёт «Путь новичка»: 9 простых шагов с наградами, а за последний — 👑 Premium на сутки.', 'remind'); }
       continue;
     }
     const lead = heroes.reduce((a, b) => seenOf(b) > seenOf(a) ? b : a), seen = Math.max(...heroes.map(seenOf)), name = String(lead.character_name);
