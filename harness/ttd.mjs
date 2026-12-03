@@ -1,5 +1,7 @@
-// Daily TikTok (docs/tiktok-daily.md): one topic, «text card → the feature in the game», then the call to play.
-// Usage: node ttd.mjs → video/ttd/<clip>/ ; python3 ttd_build.py <out.mp4> <clip,clip,...>
+// Daily TikTok (docs/tiktok-daily.md), topic of the day based on TikTok video #7: «text card → the change in the game» three times (live battles, NPC in the tavern chat, the kingdom
+// board), then the call to play. Recorded as fast screenshots at 1080×1920 (432×768 css px ×2.5): the browser's
+// video recorder drops frames and misses short animations (the battle dashes).
+// Usage: node tt9.mjs  → video/tt9/<clip>/f*.jpg + list.txt ; then python3 tt9_build.py <out.mp4>
 import {launch} from './browser.mjs'; import fs from 'node:fs';
 const OUT = 'video/ttd', ME = '437290420', KEY = 'aethelgard_save_v1_data_' + ME, PROMO = 'TT-DEKABR';
 fs.mkdirSync(OUT, {recursive: true});
@@ -28,37 +30,79 @@ async function capture(p, name, work, tail = 0) {
 }
 const click = (p, re) => p.evaluate(src => { const re = new RegExp(src, 'i'); const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && re.test((x.textContent || '').trim())); if (b) { b.click(); return true; } return false; }, re.source);
 const cap = (p, t, sub) => p.evaluate(([t, sub]) => { document.querySelector('.tt-cap')?.remove(); const d = document.createElement('div'); d.className = 'tt-cap'; d.innerHTML = t + (sub ? `<span>${sub}</span>` : ''); document.body.append(d); }, [t, sub]);
-
+const CARDS = [
+  ['БОЙ, КОТОРЫЙ ЧУВСТВУЕШЬ', '⚔️ Рывок. Удар. Отдача.', [['🏃', 'Герой бросается к врагу и бьёт'], ['💥', 'Монстр отлетает от удара'], ['🛡️', '«Защита» — золотое сияние']]],
+];
 const cardHtml = ([tag, title, rows]) => `<small>${tag}</small><h1>${title}</h1>${rows.map(([i, t]) => `<div class="row"><b>${i}</b><span>${t}</span></div>`).join('')}`;
-const CARDS = {
-  card1: ['ТЫ ПАЛ В БОЮ…', '⚔️ Боги вернули твою душу', [['🧙', 'Выбери один из 10 классов'], ['✍️', 'Дай герою имя'], ['⚡', 'Пройди путь от ранга D до SSS']]],
-  card2: ['КАКОЙ КЛАСС ВЫБЕРЕШЬ?', '🟢🟡🔴 Подскажем сразу', [['🟢', 'Воин, рыцарь, паладин — легко начать'], ['🟡', 'Маг, некромант, друид — сила в навыках'], ['🔴', 'Ассасин — огромные криты, мало здоровья']]],
-};
+
 async function cards() {
   const s = await launch({localState: {aethelgard_interface_style: 'fantasy'}, pageOptions: VIEW}); const p = s.page;
   await p.waitForTimeout(4000); await p.addStyleTag({content: CSS});
-  for (const [name, c] of Object.entries(CARDS)) await capture(p, name, async () => { await p.evaluate(html => { document.querySelector('.tt-card')?.remove(); const d = document.createElement('div'); d.className = 'tt-card'; d.innerHTML = html; document.body.append(d); }, cardHtml(c)); }, 3600);
+  for (let i = 0; i < CARDS.length; i++) {
+    await capture(p, 'card' + (i + 1), async () => { await p.evaluate(html => { document.querySelector('.tt-card')?.remove(); const d = document.createElement('div'); d.className = 'tt-card'; d.innerHTML = html; document.body.append(d); }, cardHtml(CARDS[i])); }, 3600);
+  }
   await capture(p, 'cta', async () => { await p.evaluate(PROMO => { document.querySelector('.tt-card')?.remove(); const d = document.createElement('div'); d.className = 'tt-card';
     d.innerHTML = `<small>ИГРАЙ ПРЯМО В TELEGRAM</small><h1>Aethelgard RPG</h1><div class="row"><b>🎮</b><span>@Aethelgardr_RPG_Bot</span></div><div class="promo"><span>Промокод на старт</span>🎁 ${PROMO}</div>`; document.body.append(d); }, PROMO); }, 4200);
   await s.close();
 }
-async function create() {
-  const s = await launch({localState: {aethelgard_interface_style: 'fantasy'}, pageOptions: VIEW}); const p = s.page;
-  await p.waitForTimeout(5000); await click(p, /^Пропустить$/); await p.waitForTimeout(2000); await p.addStyleTag({content: CSS});
-  const pickCls = cls => p.evaluate(cls => [...document.querySelectorAll('.registration-screen button')].find(x => x.textContent.trim().startsWith(cls))?.click(), cls);
-  const scroll = y => p.evaluate(y => document.querySelector('.registration-screen')?.scrollTo({top: y, behavior: 'smooth'}), y);
-  await capture(p, 'create', async () => {
-    await cap(p, '✍️ Имя и класс', 'герой готов за минуту'); await p.waitForTimeout(500);
-    await p.click('.registration-screen input'); await p.keyboard.press('Control+A'); await p.keyboard.type('Арина', {delay: 110}); await p.evaluate(() => document.activeElement?.blur());
-    for (const c of ['Некромант', 'Паладин', 'Маг']) { await pickCls(c); await p.waitForTimeout(1000); }
+async function battle() {
+  const ls = JSON.parse(fs.readFileSync('ls.json')); const save = JSON.parse(ls[KEY]);
+  Object.assign(save.player, {level: 9, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина', classId: 'warrior', unlockedRegionIds: ['reg_plains', 'reg_whisper_woods']}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+  ls[KEY] = JSON.stringify(save); ls.aethelgard_interface_style = 'fantasy'; ls['aeth_daily_seen_' + ME] = new Date().toISOString().slice(0, 10);
+  ls['aeth_story_seen_v2_' + ME] = JSON.stringify(['reg_plains', 'reg_whisper_woods', 'reg_forgotten_crypt', 'reg_forest', 'reg_swamp']);
+  const s = await launch({localState: ls, pageOptions: VIEW, setupWorld: w => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json')));
+    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 9, character_name: 'Арина', class_id: 'warrior'}); }});
+  const p = s.page; p.setDefaultTimeout(4000); await p.waitForTimeout(7000);
+  const closeAll = () => p.evaluate(() => { document.querySelectorAll('.ae-story button').forEach(b => b.click()); document.querySelector('.ae-x')?.click(); for (const t of ['Позже', 'В бой, герой!', 'Понятно', 'Закрыть']) [...document.querySelectorAll('button')].find(b => b.textContent.trim() === t)?.click(); });
+  for (let k = 0; k < 3; k++) { await closeAll(); await p.waitForTimeout(500); }
+  await p.evaluate(() => [...document.querySelectorAll('nav button, nav a')].find(b => /Мир/.test(b.textContent))?.click()); await p.waitForTimeout(900);
+  await p.locator('main [role=button], main button').filter({hasText: /Шепчущ/}).first().click().catch(() => {}); await p.waitForTimeout(500);
+  await p.getByRole('button', {name: /Отправиться в путь/}).first().click().catch(() => {});
+  for (let i = 0; i < 40; i++) { const b = (await p.getByRole('button').allInnerTexts()).map(x => x.trim()); if (b.some(x => /^атака$/i.test(x))) break;
+    const go = b.find(x => /^Начать охоту|^Отправиться ·|^Сразиться|^В бой/i.test(x)); if (go) await p.getByRole('button', {name: go}).first().click().catch(() => {}); await closeAll(); await p.waitForTimeout(500); }
+  await p.waitForTimeout(900); await p.addStyleTag({content: CSS}); await p.evaluate(() => document.querySelector('[data-ae-scene]')?.scrollIntoView({block: 'start'}));
+  const top = () => p.evaluate(() => document.querySelector('[data-ae-scene]')?.scrollIntoView({block: 'start'}));
+  await capture(p, 'battle', async () => {
+    await cap(p, '⚔️ Рывок и удар', 'монстр отлетает назад'); await p.waitForTimeout(300);
+    await click(p, /^Атака$/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2600);
+    await cap(p, '🛡️ Защита', 'золотое сияние'); await click(p, /^Защита/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2500);
+    await cap(p, '⚔️ Ещё удар!'); await click(p, /^Атака$/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2400);
   });
-  await capture(p, 'classes', async () => {
-    await cap(p, '🟢🟡🔴 Сложность каждого класса', 'видно сразу'); await scroll(330); await p.waitForTimeout(1400);
-    for (const c of ['Воин', 'Ассасин', 'Друид', 'Некромант']) { await pickCls(c); await p.waitForTimeout(900); }
-    await scroll(560); await p.waitForTimeout(1300);
+  await s.close();
+}
+async function tavern() {
+  const ls = JSON.parse(fs.readFileSync('ls.json')); const save = JSON.parse(ls[KEY]);
+  Object.assign(save.player, {level: 12, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина'}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+  ls[KEY] = JSON.stringify(save); ls.aethelgard_interface_style = 'fantasy'; ls['aeth_daily_seen_' + ME] = new Date().toISOString().slice(0, 10);
+  const N = await import('../tgcloud/lib/npc.js');
+  const s = await launch({localState: ls, pageOptions: VIEW, setupWorld: w => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json')));
+    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 12, character_name: 'Арина', class_id: 'warrior', last_seen_at: new Date().toISOString()});
+    const t = Date.now(); N.npcTick(w, t - 3600e3); w.tables.ae_npc_state[0].chatAt = t;   // NPCs exist; no random line during the take
+    const id = i => String(N.NPC_BASE + i + 1), msg = (i, text, ago) => (w.tables.global_chat_messages ||= []).push({id: (w.tables.global_chat_messages.length || 0) + 1, telegram_id: id(i), text, created_at: new Date(t - ago * 6e4).toISOString()});
+    msg(1, 'Кто в Орду? Говорят, сегодня волны злые 😅', 9); msg(7, 'Я! Только зелья сварю 🧪', 8); msg(15, 'Вчера на арене выбил Серебряную лигу 🏆', 4);
+    const B = (icon, text, npc, ago) => w.tables.ae_board.push({id: w.tables.ae_board.length + 1, at: new Date(t - ago * 6e4).toISOString(), icon, text, npc});
+    w.tables.ae_board = [];
+    B('🥇', 'Орда, итоги недели: 1-е место — Тихон · NPC, 186 монстров за поход', true, 300); B('🚩', 'Клан [ЛЕВ] захватил «Лесной кордон». Последний удар — Борис', false, 200);
+    B('🌱', 'В королевство прибыл новый герой: Мира (Некромант)', false, 90); B('💎', 'Милана · NPC добыла легендарный предмет «Кинжал Безмолвной Ночи»', true, 60);
+    B('🌊', 'Арина: новый рекорд Орды — 64 волны!', false, 25); B('⭐', 'Ярослав · NPC достиг 35 уровня', true, 12); B('⭐', 'Арина — уже 10 уровень!', false, 3);
+    w.tables.ae_npc_state[0].tickAt = t; }});
+  const p = s.page; await p.waitForTimeout(7000);
+  for (let k = 0; k < 3; k++) { await p.evaluate(() => { document.querySelectorAll('.ae-story button').forEach(b => b.click()); document.querySelector('.ae-x')?.click(); for (const t of ['Позже', 'В бой, герой!', 'Понятно', 'Закрыть']) [...document.querySelectorAll('button')].find(b => b.textContent.trim() === t)?.click(); }); await p.waitForTimeout(500); }
+  await p.evaluate(() => [...document.querySelectorAll('nav button, nav a')].find(b => /Поселение/.test(b.textContent))?.click()); await p.waitForTimeout(1200);
+  await p.evaluate(() => document.querySelector('[data-settlement-place="chat"]')?.click()); await p.waitForTimeout(4500);
+  await p.addStyleTag({content: CSS});
+  await capture(p, 'tavern', async () => {
+    await cap(p, '💬 NPC в чате таверны', 'встречают и подсказывают'); await p.waitForTimeout(1600);
+    await p.click('#tavern-chat .chat-composer input'); await p.keyboard.type('Всем привет! Как быстро качаться?', {delay: 45});
+    await p.evaluate(() => document.querySelector('#tavern-chat .chat-composer').requestSubmit());
+    s.world.tables.ae_npc_state[0].pending.push({due: Date.now() + 1800, by: String(N.NPC_BASE + 8), text: 'Привет, Арина! Охота + Орда + задания. И жми навыки — они бьют сильнее атаки 💪'});
+    await p.waitForTimeout(5600);
+  });
+  await capture(p, 'board', async () => {
+    await cap(p, '📜 Доска королевства', 'игроки и NPC — все события'); await p.evaluate(() => window.__aethOpen.board()); await p.waitForTimeout(4600);
   });
   await s.close();
 }
 const which = process.argv[2] || 'all';
-for (const [k, fn] of Object.entries({cards, create})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
+for (const [k, fn] of Object.entries({cards, battle})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
 process.exit(0);
