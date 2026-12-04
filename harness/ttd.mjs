@@ -31,7 +31,8 @@ async function capture(p, name, work, tail = 0) {
 const click = (p, re) => p.evaluate(src => { const re = new RegExp(src, 'i'); const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && re.test((x.textContent || '').trim())); if (b) { b.click(); return true; } return false; }, re.source);
 const cap = (p, t, sub) => p.evaluate(([t, sub]) => { document.querySelector('.tt-cap')?.remove(); const d = document.createElement('div'); d.className = 'tt-cap'; d.innerHTML = t + (sub ? `<span>${sub}</span>` : ''); document.body.append(d); }, [t, sub]);
 const CARDS = [
-  ['БОЙ, КОТОРЫЙ ЧУВСТВУЕШЬ', '⚔️ Рывок. Удар. Отдача.', [['🏃', 'Герой бросается к врагу и бьёт'], ['💥', 'Монстр отлетает от удара'], ['🛡️', '«Защита» — золотое сияние']]],
+  ['ТОЛЬКО «АТАКА»? ЗРЯ', '✨ Навыки и связки', [['🔮', 'У каждого класса 3–4 навыка и ульта'], ['🔗', 'Связка: навык после «пары» бьёт ×1.2–1.3'], ['📈', 'Ранг навыка I–IV — урон до ×1.4']]],
+  ['А ТЕПЕРЬ — ЦЕПОЧКА', '⛓️ До самой ульты', [['🛡️', 'Оплот → Мощный удар ×1.25'], ['💀', 'Мощный удар → ульта ×1.3'], ['🧠', 'Связки есть у всех 10 классов']]],
 ];
 const cardHtml = ([tag, title, rows]) => `<small>${tag}</small><h1>${title}</h1>${rows.map(([i, t]) => `<div class="row"><b>${i}</b><span>${t}</span></div>`).join('')}`;
 
@@ -47,11 +48,11 @@ async function cards() {
 }
 async function battle() {
   const ls = JSON.parse(fs.readFileSync('ls.json')); const save = JSON.parse(ls[KEY]);
-  Object.assign(save.player, {level: 9, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина', classId: 'warrior', unlockedRegionIds: ['reg_plains', 'reg_whisper_woods']}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+  Object.assign(save.player, {level: 12, mana: 999, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина', classId: 'warrior', unlockedRegionIds: ['reg_plains', 'reg_whisper_woods']}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
   ls[KEY] = JSON.stringify(save); ls.aethelgard_interface_style = 'fantasy'; ls['aeth_daily_seen_' + ME] = new Date().toISOString().slice(0, 10);
   ls['aeth_story_seen_v2_' + ME] = JSON.stringify(['reg_plains', 'reg_whisper_woods', 'reg_forgotten_crypt', 'reg_forest', 'reg_swamp']);
   const s = await launch({localState: ls, pageOptions: VIEW, setupWorld: w => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json')));
-    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 9, character_name: 'Арина', class_id: 'warrior'}); }});
+    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 12, character_name: 'Арина', class_id: 'warrior'}); }});
   const p = s.page; p.setDefaultTimeout(4000); await p.waitForTimeout(7000);
   const closeAll = () => p.evaluate(() => { document.querySelectorAll('.ae-story button').forEach(b => b.click()); document.querySelector('.ae-x')?.click(); for (const t of ['Позже', 'В бой, герой!', 'Понятно', 'Закрыть']) [...document.querySelectorAll('button')].find(b => b.textContent.trim() === t)?.click(); });
   for (let k = 0; k < 3; k++) { await closeAll(); await p.waitForTimeout(500); }
@@ -62,11 +63,18 @@ async function battle() {
     const go = b.find(x => /^Начать охоту|^Отправиться ·|^Сразиться|^В бой/i.test(x)); if (go) await p.getByRole('button', {name: go}).first().click().catch(() => {}); await closeAll(); await p.waitForTimeout(500); }
   await p.waitForTimeout(900); await p.addStyleTag({content: CSS}); await p.evaluate(() => document.querySelector('[data-ae-scene]')?.scrollIntoView({block: 'start'}));
   const top = () => p.evaluate(() => document.querySelector('[data-ae-scene]')?.scrollIntoView({block: 'start'}));
+  const skills = () => click(p, /^Навыки/);
+  const use = id => p.evaluate(id => { const b = document.querySelector(`[data-combat-skill="${id}"]`); if (b && !b.disabled) { b.click(); return true; } return false; }, id);
+  console.log('skills in menu:', await (async () => { await skills(); await p.waitForTimeout(500); const r = await p.evaluate(() => [...document.querySelectorAll('[data-combat-skill]')].map(b => b.getAttribute('data-combat-skill') + (b.disabled ? '(x)' : '') + ':' + b.textContent.trim().slice(0, 40)).join(' | ')); await skills(); await p.waitForTimeout(300); return r; })());
   await capture(p, 'battle', async () => {
-    await cap(p, '⚔️ Рывок и удар', 'монстр отлетает назад'); await p.waitForTimeout(300);
-    await click(p, /^Атака$/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2600);
-    await cap(p, '🛡️ Защита', 'золотое сияние'); await click(p, /^Защита/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2500);
-    await cap(p, '⚔️ Ещё удар!'); await click(p, /^Атака$/); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2400);
+    await cap(p, '✨ Навыки сильнее атаки', 'каждый стоит маны'); await skills(); await p.waitForTimeout(1600);
+    await cap(p, '🛡️ Шаг 1: «Железный оплот»'); await use('w_shield'); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2400);
+    await skills(); await p.waitForTimeout(300); await cap(p, '🔗 Метка «Связка»', 'этот навык сейчас бьёт сильнее'); await p.waitForTimeout(1900);
+    await cap(p, '💥 «Мощный удар» в связке ×1.25'); await use('w_strike'); await p.waitForTimeout(150); await top(); await p.waitForTimeout(2900);
+  });
+  await capture(p, 'battle2', async () => {
+    await skills(); await p.waitForTimeout(300); await cap(p, '💀 Ульта ждёт связку', '«Сокрушение черепа»'); await p.waitForTimeout(1700);
+    await cap(p, '💀 Ульта в связке ×1.3!'); await use('w_shatter'); await p.waitForTimeout(150); await top(); await p.waitForTimeout(3200);
   });
   await s.close();
 }
