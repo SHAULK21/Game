@@ -404,10 +404,10 @@
   const CLASS_RU = {warrior: 'Воин', knight: 'Рыцарь', paladin: 'Паладин', berserker: 'Берсерк', rogue: 'Разбойник', assassin: 'Ассасин', hunter: 'Лучник', mage: 'Маг', necromancer: 'Некромант', druid: 'Друид'};
   const COOP_CD = {attack: 900, power: 4500, heal: 4000, guard: 6000};
   const COOP_SCENES = {goblin_cave: '/assets/cave-bat-BMyMeMjZ.webp', spider_den: '/assets/spider-DP3tZJJe.webp', crypt_depths: '/assets/catacombs-DeUOVUij.webp', rift_gate: '/assets/cave-rift-87tvC-MB.webp'};
-  const COOP_FOE_SPRITE = {'Гоблин-разведчик': 'm_goblin', 'Гоблин-лучник': 'v_ww_raider', 'Гоблин-шаман': 'v_ww_shaman', 'Гоблин-громила': 'm_bandit', 'Вожак гоблинов': 'm_goblin', 'Король гоблинов Гракх': 'v_ww_shaman',
+  const COOP_FOE_SPRITE = {'Гоблин-разведчик': 'm_goblin', 'Гоблин-лучник': 'v_ww_raider', 'Гоблин-шаман': 'v_ww_shaman', 'Гоблин-громила': 'g4_orc', 'Вожак гоблинов': 'm_goblin', 'Король гоблинов Гракх': 'v_ww_shaman',
     'Паук-ткач': 'v_ww_spider', 'Ядовитый паук': 'm_spider', 'Кокон-ловушка': 'v_cr_spider', 'Паук-страж': 'm_spider', 'Матка-ткачиха': 'v_sw_queen', 'Паучья королева Ирхаса': 'm_spider_queen',
-    'Скелет-воин': 'm_cursed_soldier', 'Костяной маг': 'bm_cultist', 'Упырь': 'bm_ghoul', 'Рыцарь праха': 'm_death_knight_boss', 'Страж гробниц': 'v_cr_colossus', 'Лич Морвен': 'v_cu_lord',
-    'Бес пламени': 'm_ash_imp', 'Адская гончая': 'bm_hound', 'Демон-палач': 'v_de_knight', 'Страж разлома': 'm_sand_guard', 'Пожиратель душ': 'bm_bat_swarm', 'Владыка разлома Азгор': 'm_demon_lord'};
+    'Скелет-воин': 'm_cursed_soldier', 'Костяной маг': 'bm_cultist', 'Упырь': 'bm_ghoul', 'Рыцарь праха': 'g4_dark_knight', 'Страж гробниц': 'g4_rune_golem', 'Лич Морвен': 'g4_lich',
+    'Бес пламени': 'm_ash_imp', 'Адская гончая': 'bm_hound', 'Демон-палач': 'g4_demon', 'Страж разлома': 'm_sand_guard', 'Пожиратель душ': 'bm_bat_swarm', 'Владыка разлома Азгор': 'm_demon_lord'};
   const coopFoeImg = name => `/assets/sprites/generated/monsters/${COOP_FOE_SPRITE[name] || 'm_bandit'}.webp`;
   function bigBanner(text, triple) {
     const el = h('div', {class: 'ae-combo-banner' + (triple ? ' is-triple' : '')}, text.replace(/\s*\(.*?\)/, ''));
@@ -6055,7 +6055,7 @@
   const recentLog = () => [...document.querySelectorAll('main .combat-ink, main [class*=font-mono] span, .ae-panel .ae-bv details span')].slice(-4).map(e => e.textContent || '').join(' ');
   // The game's own fights: our scene replaces the stock one (data from the combat bridge).
   // Ascension guardians (the game has no art for them): a figure each; [sprite, glow]
-  const ASC_FIG = {D: ['m_peak_guard', ''], C: ['v_de_knight', ''], B: ['v_dr_priest', 'fire'], A: ['v_ww_shaman', ''], S: ['m_rift_drake', ''], SS: ['v_cu_lord', 'void'], SSS: ['m_death_knight_boss', 'gold']};
+  const ASC_FIG = {D: ['m_peak_guard', ''], C: ['g4_dark_knight', ''], B: ['v_dr_priest', 'fire'], A: ['v_ww_shaman', ''], S: ['m_rift_drake', ''], SS: ['g4_lich', 'void'], SSS: ['m_death_knight_boss', 'gold']};
   let natPrev = null, bvPrev = null;
   function nativeScene() {
     const c = window.__aethBridge?.combat, page = document.querySelector('.fantasy-combat-page');
@@ -7015,8 +7015,13 @@ img.ae-land-icon{width:40px!important;height:40px!important;border-radius:50%;ob
 .ae-line-icon{width:25px;height:25px;display:inline-flex!important;align-items:center;justify-content:center;color:inherit}
 .modern-resource[data-ae-cur] > span:first-child svg{display:none}
 .modern-resource[data-ae-cur] > span:first-child{width:34px!important;height:28px!important;flex:0 0 34px!important;margin-right:2px;background:center/contain no-repeat}
-.modern-resource[data-ae-cur=gold] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/gold.webp)}.modern-resource[data-ae-cur=gold] b{color:#f6cf6b}
+.modern-resource[data-ae-cur=gold] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/gold-g4.webp)}.modern-resource[data-ae-cur=gold] b{color:#f6cf6b}
 .modern-resource[data-ae-cur=silver] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/silver.webp)}.modern-resource[data-ae-cur=silver] b{color:#d7dde6}
+/* art pack (Gemini): new gold coin and crown everywhere the game shows them; files are immutable, so the new art has new names */
+img[src$="/ui/icons/gold.webp"]{content:url(/assets/sprites/generated/ui/icons/gold-g4.webp);object-fit:contain}
+img[src$="/ui/icons/crown.webp"]{content:url(/assets/sprites/generated/ui/icons/crown-g4.webp);object-fit:contain}
+header.game-header img[src$="/ui/icons/gold.webp"]{width:19px!important;height:19px!important;max-width:none!important}
+.ae-land-sum{padding:44px 8px 8px;border-radius:14px;background:linear-gradient(#0000 0,#000a 55%,#000d),url(/assets/banners/banner-citadel.webp) center 30%/cover}
 /* battle mode: the add-on panel becomes a copy of the game's own combat screen */
 .ae-backdrop.ae-battle-backdrop{padding:0!important;background:none!important;align-items:stretch!important;z-index:35!important;top:var(--bv-top,0)!important}
 .ae-battle-backdrop .ae-panel.ae-battle-mode{top:var(--bv-top,0)!important;height:auto!important}

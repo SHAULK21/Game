@@ -43,9 +43,9 @@ export const BOSSES = [
     text: 'Каждый 4-й ход — огненное дыхание ×2.6. Встаньте в защиту перед ним.', mod: {atk: 1.05, every: 4, heavy: 2.6, heavyName: '🔥 Огненное дыхание', hitName: '🐉 Дракон рвёт когтями'}},
   {k: 'titan', name: 'Ледяной Титан', icon: '🧊', den: 5, hp: 85000, img: '/assets/sprites/generated/monsters/m_stone_golem.webp',
     text: 'Ледяная броня гасит удары, а холод вытягивает ману. Нужны пробивание и сильные навыки.', mod: {atk: 1, armor: 0.33, drain: 0.05, heavyName: '❄️ Ледяная лавина', hitName: '🧊 Титан бьёт'}},
-  {k: 'demon', name: 'Демон Бездны', icon: '😈', den: 7, hp: 120000, img: '/assets/sprites/generated/monsters/m_demon_lord.webp',
+  {k: 'demon', name: 'Демон Бездны', icon: '😈', den: 7, hp: 120000, img: '/assets/sprites/generated/monsters/g4_demon.webp',
     text: 'Бьёт очень сильно и пьёт жизнь из каждого удара — лечится за ваш счёт.', mod: {atk: 1.3, leech: 0.3, heavyName: '🔥 Адское пламя', hitName: '😈 Демон бьёт'}},
-  {k: 'lich', name: 'Король-Лич', icon: '💀', den: 9, hp: 170000, img: '/assets/sprites/generated/monsters/m_death_knight_boss.webp',
+  {k: 'lich', name: 'Король-Лич', icon: '💀', den: 9, hp: 170000, img: '/assets/sprites/generated/monsters/g4_lich.webp',
     text: 'Всё сразу: залечивает 15% урона, высасывает ману и каждый 3-й ход — волна смерти ×2.2.', mod: {atk: 1.2, regen: 0.15, drain: 0.08, heavy: 2.2, heavyName: '☠️ Волна смерти', hitName: '💀 Лич бьёт'}},
 ];
 // Boss health grows with the clan's level and its size (a 3-man clan faces ~30% of a 10-man clan's boss).

@@ -1,0 +1,10 @@
+import {launch} from './browser.mjs'; import fs from 'node:fs';
+const ls = JSON.parse(fs.readFileSync('ls.json')); const key = 'aethelgard_save_v1_data_437290420';
+const save = JSON.parse(ls[key]); Object.assign(save.player, {level: 44, gold: 89882, energy: 88, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Sanvile'}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+ls[key] = JSON.stringify(save); ls.aethelgard_interface_style = process.argv[2] || 'fantasy'; ls['aeth_story_seen_v2_437290420'] = JSON.stringify(['reg_plains']);
+const s = await launch({pageOptions: {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 2}, localState: ls, setupWorld: (w) => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json'))); }});
+const p = s.page; await p.waitForTimeout(9000);
+await p.evaluate(() => document.querySelectorAll('.ae-pop').forEach(e => e.remove()));
+console.log(await p.evaluate(() => { const hd = document.querySelector('header'); return [...hd.querySelectorAll('*')].filter(e => e.tagName === 'IMG' || e.tagName === 'svg' || getComputedStyle(e).backgroundImage.includes('url')).map(e => e.tagName + ' ' + (e.getAttribute('src') || '') + ' ' + Math.round(e.getBoundingClientRect().width) + 'px | parent: ' + String(e.parentElement.getAttribute('class') || '').slice(0, 70) + ' | bg:' + getComputedStyle(e).backgroundImage.slice(0, 90)).join('\n'); }));
+await p.screenshot({path: `hdr-${process.argv[2] || 'fantasy'}.png`, clip: {x: 0, y: 0, width: 390, height: 200}});
+await s.close(); process.exit(0);
