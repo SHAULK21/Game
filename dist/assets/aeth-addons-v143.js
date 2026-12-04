@@ -7016,12 +7016,38 @@ img.ae-land-icon{width:40px!important;height:40px!important;border-radius:50%;ob
 .modern-resource[data-ae-cur] > span:first-child svg{display:none}
 .modern-resource[data-ae-cur] > span:first-child{width:34px!important;height:28px!important;flex:0 0 34px!important;margin-right:2px;background:center/contain no-repeat}
 .modern-resource[data-ae-cur=gold] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/gold-g4.webp)}.modern-resource[data-ae-cur=gold] b{color:#f6cf6b}
-.modern-resource[data-ae-cur=silver] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/silver.webp)}.modern-resource[data-ae-cur=silver] b{color:#d7dde6}
+.modern-resource[data-ae-cur=silver] > span:first-child{background-image:url(/assets/sprites/generated/ui/icons/silver-g4.webp)}.modern-resource[data-ae-cur=silver] b{color:#d7dde6}
 /* art pack (Gemini): new gold coin and crown everywhere the game shows them; files are immutable, so the new art has new names */
 img[src$="/ui/icons/gold.webp"]{content:url(/assets/sprites/generated/ui/icons/gold-g4.webp);object-fit:contain}
 img[src$="/ui/icons/crown.webp"]{content:url(/assets/sprites/generated/ui/icons/crown-g4.webp);object-fit:contain}
-header.game-header img[src$="/ui/icons/gold.webp"]{width:19px!important;height:19px!important;max-width:none!important}
 .ae-land-sum{padding:44px 8px 8px;border-radius:14px;background:linear-gradient(#0000 0,#000a 55%,#000d),url(/assets/banners/banner-citadel.webp) center 30%/cover}
+img[src$="/ui/icons/silver.webp"]{content:url(/assets/sprites/generated/ui/icons/silver-g4.webp);object-fit:contain}
+img[src$="/ui/icons/energy.webp"]{content:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z' fill='%23ffd23a' stroke='%23b8860b' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E");object-fit:contain;filter:drop-shadow(0 0 3px #ffb80088)}
+html[data-interface=fantasy] header.game-header .shell-currencies img,html[data-interface=fantasy] header.game-header .shell-energy img{width:21px!important;height:21px!important;max-width:none!important}
+html[data-interface=fantasy] header.game-header .shell-hero-button{position:relative}
+html[data-interface=fantasy] header.game-header .shell-hero-portrait{box-shadow:0 0 0 1px #2b2418,0 0 10px #d9b35a55}
+html[data-interface=fantasy] header.game-header .shell-hero-button::after{content:"";position:absolute;left:-4px;top:-6px;width:22px;height:28px;background:url(/assets/sprites/generated/ui/icons/crest-g4.webp) center/contain no-repeat;filter:drop-shadow(0 1px 2px #000c);pointer-events:none}
+html[data-interface=fantasy] header.game-header .shell-hero-button span.truncate:not(.shell-hero-class){font-family:Georgia,'Times New Roman',serif;font-size:15.5px!important;font-weight:700!important;color:#e7c578!important}
+html[data-interface=fantasy] header.game-header .progress-track .progress-fill{background:linear-gradient(90deg,#7d5f27,#d7b462 70%,#f0d58a)!important}
+/* modern header after the art pack mockup: dark bevelled plate, gold round portrait with a crest, level pill, gold XP bar, round resource pills */
+html[data-interface=modern] header.game-header .modern-header-inner>.flex{position:relative;padding:10px 6px 10px 10px!important;border-radius:12px;background:linear-gradient(180deg,#202228,#121318)!important;border:1px solid #5c4d33;box-shadow:inset 0 1px #ffffff14,inset 0 -1px #0008,0 6px 16px #0006;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)}
+html[data-interface=modern] header.game-header .modern-profile{position:relative;flex:1 1 auto;gap:12px!important}
+html[data-interface=modern] header.game-header .modern-profile>div{flex:1 1 auto}
+html[data-interface=modern] header.game-header img.modern-avatar{width:60px!important;height:60px!important;border-radius:50%!important;object-fit:cover;border:3px solid #b8924a!important;box-shadow:0 0 0 2px #2b2418,0 0 0 3px #7a6236,0 0 12px #d9b35a55!important;background:#15161a}
+html[data-interface=modern] header.game-header .modern-profile::after{content:"";position:absolute;left:44px;top:-6px;width:22px;height:28px;background:url(/assets/sprites/generated/ui/icons/crest-g4.webp) center/contain no-repeat;filter:drop-shadow(0 1px 2px #000c);pointer-events:none}
+html[data-interface=modern] header.game-header .modern-profile strong{font-family:Georgia,'Times New Roman',serif!important;font-size:19px!important;font-weight:700!important;color:#e7c578!important;text-shadow:0 1px 0 #000a;letter-spacing:.2px}
+html[data-interface=modern] header.game-header .modern-profile span.text-xs{display:inline-flex!important;align-items:center;margin-top:3px;padding:2px 10px;border-radius:999px;background:#0c0d10;border:1px solid #ffffff1c;color:#efe4c8!important;font-weight:700;font-size:12.5px!important}
+html[data-interface=modern] header.game-header .modern-exp{height:9px!important;margin-top:7px!important;max-width:none!important;width:100%!important;border-radius:2px!important;background:#0a0a0c!important;border:1px solid #8a7444!important;box-shadow:inset 0 1px 2px #000;clip-path:polygon(5px 0,calc(100% - 5px) 0,100% 50%,calc(100% - 5px) 100%,5px 100%,0 50%)}
+html[data-interface=modern] header.game-header .modern-exp>span{background:linear-gradient(90deg,#7d5f27,#d7b462 70%,#f0d58a)!important;border-radius:0!important}
+html[data-interface=modern] header.game-header .ae-head-tools{align-self:stretch;display:flex;align-items:center;padding-left:6px;border-left:1px solid #ffffff17}
+html[data-interface=modern] header.game-header .ae-head-tools button{color:#d9b768!important}
+html[data-interface=modern] header.game-header .modern-resources{display:grid!important;grid-template-columns:minmax(0,1.45fr) minmax(0,.8fr) minmax(0,1.35fr)!important;gap:8px!important;margin-top:10px!important}
+html[data-interface=modern] header.game-header .modern-resource{min-width:0!important}
+html[data-interface=modern] header.game-header .modern-resource{min-height:46px!important;border-radius:999px!important;background:linear-gradient(180deg,#262930,#15171c)!important;border:1px solid #3c414c!important;box-shadow:inset 0 1px #ffffff14,0 3px 8px #0005!important;padding:0 8px 0 5px!important;gap:5px!important}
+html[data-interface=modern] header.game-header .modern-resource b{font-size:clamp(12px,3.5vw,16.5px)!important;color:#eef0f3!important;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html[data-interface=modern] header.game-header .modern-resource[data-ae-cur]>span:first-child{width:clamp(24px,7.5vw,32px)!important;height:clamp(24px,7.5vw,32px)!important;flex:0 0 auto!important;margin-right:0!important}
+html[data-interface=modern] header.game-header .modern-resource>svg.lucide-zap{flex:0 0 auto;width:clamp(20px,6.5vw,26px)!important;height:clamp(20px,6.5vw,26px)!important;color:#ffd23a!important;fill:#ffd23a!important;filter:drop-shadow(0 0 4px #ffb80088)}
+html[data-interface=modern] header.game-header .modern-resource>svg.lucide-plus{flex:0 0 auto;width:20px!important;height:20px!important;padding:3px;border-radius:50%;background:#0d0e11;border:1px solid #ffffff22;color:#e8d29a;margin-left:auto}
 /* battle mode: the add-on panel becomes a copy of the game's own combat screen */
 .ae-backdrop.ae-battle-backdrop{padding:0!important;background:none!important;align-items:stretch!important;z-index:35!important;top:var(--bv-top,0)!important}
 .ae-battle-backdrop .ae-panel.ae-battle-mode{top:var(--bv-top,0)!important;height:auto!important}
