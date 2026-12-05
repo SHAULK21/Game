@@ -15,6 +15,7 @@ const CSS = `.ae-pop,.ae-apk-hint,.ae-toast,.ae-path-pill{display:none!important
 .tt-card .row b{font-size:27px;line-height:1}.tt-card .row:nth-of-type(1){animation-delay:.45s}.tt-card .row:nth-of-type(2){animation-delay:.9s}.tt-card .row:nth-of-type(3){animation-delay:1.35s}
 .tt-card .promo{margin-top:18px;padding:14px;border-radius:14px;background:linear-gradient(#f0cf7a,#c99a3c);color:#1d1408;text-align:center;font:900 30px system-ui,sans-serif;animation:ttin .45s 1.6s both}.tt-card .promo span{display:block;font-size:12px;font-weight:700;opacity:.8}
 .tt-cap{position:fixed;left:0;right:0;top:0;z-index:2147483500;padding:12px 10px 16px;text-align:center;background:linear-gradient(#000d,#0000);font:900 21px/1.15 Georgia,serif;color:#fff3d0;text-shadow:0 2px 0 #000,0 0 14px #000;pointer-events:none}
+.tt-cap.is-bot{top:auto;bottom:0;padding:18px 10px 22px;background:linear-gradient(#0000,#000e 40%)}
 .tt-cap span{display:block;font:800 12.5px system-ui,sans-serif;color:#ffd36a;margin-top:4px}
 @keyframes ttin{from{opacity:0;transform:translateY(14px) scale(.96)}}`;
 
@@ -29,10 +30,10 @@ async function capture(p, name, work, tail = 0) {
   console.log(name, frames.length, 'frames,', (frames.at(-1)[1] / 1000).toFixed(1), 's');
 }
 const click = (p, re) => p.evaluate(src => { const re = new RegExp(src, 'i'); const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && re.test((x.textContent || '').trim())); if (b) { b.click(); return true; } return false; }, re.source);
-const cap = (p, t, sub) => p.evaluate(([t, sub]) => { document.querySelector('.tt-cap')?.remove(); const d = document.createElement('div'); d.className = 'tt-cap'; d.innerHTML = t + (sub ? `<span>${sub}</span>` : ''); document.body.append(d); }, [t, sub]);
+const cap = (p, t, sub, bot) => p.evaluate(([t, sub, bot]) => { document.querySelector('.tt-cap')?.remove(); const d = document.createElement('div'); d.className = 'tt-cap' + (bot ? ' is-bot' : ''); d.innerHTML = t + (sub ? `<span>${sub}</span>` : ''); document.body.append(d); }, [t, sub, bot]);
 const CARDS = [
-  ['ТОЛЬКО «АТАКА»? ЗРЯ', '✨ Навыки и связки', [['🔮', 'У каждого класса 3–4 навыка и ульта'], ['🔗', 'Связка: навык после «пары» бьёт ×1.2–1.3'], ['📈', 'Ранг навыка I–IV — урон до ×1.4']]],
-  ['А ТЕПЕРЬ — ЦЕПОЧКА', '⛓️ До самой ульты', [['🛡️', 'Оплот → Мощный удар ×1.25'], ['💀', 'Мощный удар → ульта ×1.3'], ['🧠', 'Связки есть у всех 10 классов']]],
+  ['СКОЛЬКО ВОЛН ПРОДЕРЖИШЬСЯ?', '🌊 Орда монстров', [['⚔️', 'Бесконечный поток врагов и автобой'], ['🏆', 'Сундук с золотом каждые 20 монстров'], ['🌕', 'Выходные Кровавой луны: награды ×2']]],
+  ['ДАРЫ ОРДЫ', '✨ Выбери усиление', [['🎁', 'На 10-м, 30-м, 50-м монстре — 1 дар из 3'], ['⚔️', 'Ярость +8% · 🩸 Кровопийца · 💰 Жадность'], ['🥇', 'Топ-3 недели: до 10 000 🪙 и 5 ✦']]],
 ];
 const cardHtml = ([tag, title, rows]) => `<small>${tag}</small><h1>${title}</h1>${rows.map(([i, t]) => `<div class="row"><b>${i}</b><span>${t}</span></div>`).join('')}`;
 
@@ -111,6 +112,40 @@ async function tavern() {
   });
   await s.close();
 }
+
+async function horde() {
+  const ls = JSON.parse(fs.readFileSync('ls.json')); const save = JSON.parse(ls[KEY]);
+  Object.assign(save.player, {level: 24, energy: 100, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина', classId: 'warrior'}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+  ls[KEY] = JSON.stringify(save); ls.aethelgard_interface_style = 'fantasy'; ls['aeth_daily_seen_' + ME] = new Date().toISOString().slice(0, 10);
+  const N = await import('../tgcloud/lib/npc.js');
+  const s = await launch({localState: ls, pageOptions: VIEW, setupWorld: w => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json')));
+    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 24, character_name: 'Арина', class_id: 'warrior', last_seen_at: new Date().toISOString()});
+    const t = Date.now(); N.npcTick(w, t - 3600e3); w.tables.ae_npc_state[0].chatAt = t;
+    const MSK = 3 * 3600e3, d = new Date(t + MSK), day = (d.getUTCDay() + 6) % 7, wk = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+    const id = i => String(N.NPC_BASE + i + 1);
+    w.tables.horde_week = [[id(3), 214], [id(9), 187], [ME, 142], [id(14), 118], [id(6), 95]].map(([u, kills], i) => ({w: wk, u, kills, at: new Date(t - (i + 2) * 3600e3).toISOString()}));
+    (w.tables.horde_best ||= []).push({user: ME, kills: 142, bloodKills: 64}); }});
+  const p = s.page; p.setDefaultTimeout(4000); await p.waitForTimeout(7000);
+  for (let k = 0; k < 3; k++) { await p.evaluate(() => { document.querySelectorAll('.ae-story button').forEach(b => b.click()); document.querySelector('.ae-x')?.click(); for (const t of ['Позже', 'В бой, герой!', 'Понятно', 'Закрыть']) [...document.querySelectorAll('button')].find(b => b.textContent.trim() === t)?.click(); }); await p.waitForTimeout(500); }
+  await p.addStyleTag({content: CSS});
+  await capture(p, 'horde1', async () => {
+    await cap(p, '🌊 Орда', 'рекорд и рейтинг недели'); await p.evaluate(() => window.__aethOpen.horde()); await p.waitForTimeout(2600);
+    await p.evaluate(() => document.querySelector('.ae-panel .ae-horde-go')?.scrollIntoView({block: 'center', behavior: 'smooth'})); await p.waitForTimeout(1500);
+    await cap(p, '🌕 Кровавая луна', 'по выходным — награды ×2'); await p.locator('.ae-horde-go').first().click(); await p.waitForTimeout(1800);
+    await p.evaluate(() => document.querySelector('.ae-panel [data-ae-scene]')?.scrollIntoView({block: 'start'}));
+    await cap(p, '⚔️ Монстр за монстром'); for (let i = 0; i < 3; i++) { await click(p, /^Атака$/); await p.waitForTimeout(1100); }
+  });
+  await capture(p, 'horde2', async () => {
+    const run = (s.world.tables.horde_runs || []).find(r => r.status === 'active'); if (run) { run.boon = ['fury', 'leech', 'greed']; run.kills = Math.max(run.kills, 10); }
+    await cap(p, '✨ Дар Орды', 'выберите 1 из 3', true); await click(p, /^Атака$/); await p.waitForTimeout(1200); await p.evaluate(() => document.querySelector('.ae-boon-pick')?.scrollIntoView({block: 'start'}));
+    await p.waitForTimeout(2200);
+    await p.evaluate(() => [...document.querySelectorAll('.ae-boon-pick button')].find(b => /Ярость/.test(b.textContent))?.click()); await p.waitForTimeout(900);
+    await p.evaluate(() => document.querySelector('.ae-panel [data-ae-scene]')?.scrollIntoView({block: 'start'}));
+    await cap(p, '⚔️ Ярость: +8% урона', 'до конца похода'); for (let i = 0; i < 3; i++) { await click(p, /^Атака$/); await p.waitForTimeout(1000); }
+  });
+  console.log('boons now', JSON.stringify((s.world.tables.horde_runs || []).find(r => r.status === 'active')?.boons));
+  await s.close();
+}
 const which = process.argv[2] || 'all';
-for (const [k, fn] of Object.entries({cards, battle})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
+for (const [k, fn] of Object.entries({cards, battle, horde})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
 process.exit(0);
