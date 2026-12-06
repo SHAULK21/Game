@@ -32,8 +32,8 @@ async function capture(p, name, work, tail = 0) {
 const click = (p, re) => p.evaluate(src => { const re = new RegExp(src, 'i'); const b = [...document.querySelectorAll('button')].find(x => x.offsetParent && re.test((x.textContent || '').trim())); if (b) { b.click(); return true; } return false; }, re.source);
 const cap = (p, t, sub, bot) => p.evaluate(([t, sub, bot]) => { document.querySelector('.tt-cap')?.remove(); const d = document.createElement('div'); d.className = 'tt-cap' + (bot ? ' is-bot' : ''); d.innerHTML = t + (sub ? `<span>${sub}</span>` : ''); document.body.append(d); }, [t, sub, bot]);
 const CARDS = [
-  ['СКОЛЬКО ВОЛН ПРОДЕРЖИШЬСЯ?', '🌊 Орда монстров', [['⚔️', 'Бесконечный поток врагов и автобой'], ['🏆', 'Сундук с золотом каждые 20 монстров'], ['🌕', 'Выходные Кровавой луны: награды ×2']]],
-  ['ДАРЫ ОРДЫ', '✨ Выбери усиление', [['🎁', 'На 10-м, 30-м, 50-м монстре — 1 дар из 3'], ['⚔️', 'Ярость +8% · 🩸 Кровопийца · 💰 Жадность'], ['🥇', 'Топ-3 недели: до 10 000 🪙 и 5 ✦']]],
+  ['НОВИЧОК? ЗАБЕРИ ПРЕМИУМ', '🧭 Путь новичка', [['📋', '9 простых шагов на первые 15 минут'], ['🎁', 'За каждый — золото, энергия или серебро'], ['👑', '5 уровень — Premium на сутки']]],
+  ['ЧТО ДАЁТ PREMIUM', '👑 Сутки Premium', [['🤖', 'Автобой и офлайн-добыча в шахте'], ['🎒', '+5 слотов сумки и VIP-метка в чате'], ['⭐', 'И ещё +600 🪙, 2 ✦ и 50 ⚡']]],
 ];
 const cardHtml = ([tag, title, rows]) => `<small>${tag}</small><h1>${title}</h1>${rows.map(([i, t]) => `<div class="row"><b>${i}</b><span>${t}</span></div>`).join('')}`;
 
@@ -146,6 +146,29 @@ async function horde() {
   console.log('boons now', JSON.stringify((s.world.tables.horde_runs || []).find(r => r.status === 'active')?.boons));
   await s.close();
 }
+
+async function pathScene() {
+  const ls = JSON.parse(fs.readFileSync('ls.json')); const save = JSON.parse(ls[KEY]);
+  Object.assign(save.player, {level: 5, energy: 100, worldPlace: 'settlement', royalBriefingStep: 99, name: 'Арина', classId: 'warrior'}); delete save.player.firstJourney; delete save.player.firstJourneyDeparture;
+  ls[KEY] = JSON.stringify(save); ls.aethelgard_interface_style = 'fantasy'; ls['aeth_daily_seen_' + ME] = new Date().toISOString().slice(0, 10);
+  const s = await launch({localState: ls, pageOptions: VIEW, setupWorld: w => { Object.assign(w, JSON.parse(fs.readFileSync('world-after-reg.json')));
+    const me = w.tables.players.find(p => String(p.telegram_id) === ME); if (me) Object.assign(me, {level: 5, character_name: 'Арина', class_id: 'warrior', premium_until: null, last_seen_at: new Date().toISOString()});
+    w.tables.ae_path = [{u: ME, marks: {win: true, stats: true, skill: true, gear: true, town: true}, claimed: {win: true, stats: true, skill: true}, at: new Date().toISOString()}]; }});
+  const p = s.page; p.setDefaultTimeout(4000); await p.waitForTimeout(7000);
+  for (let k = 0; k < 3; k++) { await p.evaluate(() => { document.querySelectorAll('.ae-story button').forEach(b => b.click()); document.querySelector('.ae-x')?.click(); for (const t of ['Позже', 'В бой, герой!', 'Понятно', 'Закрыть']) [...document.querySelectorAll('button')].find(b => b.textContent.trim() === t)?.click(); }); await p.waitForTimeout(500); }
+  await p.addStyleTag({content: CSS});
+  const claim = title => p.evaluate(t => { const st = [...document.querySelectorAll('.ae-path-step')].find(x => x.querySelector('b')?.textContent.includes(t)); st?.scrollIntoView({block: 'center', behavior: 'smooth'}); const b = st && [...st.querySelectorAll('button')].find(x => /Забрать/.test(x.textContent)); return !!b; }, title);
+  const press = title => p.evaluate(t => { const st = [...document.querySelectorAll('.ae-path-step')].find(x => x.querySelector('b')?.textContent.includes(t)); [...(st?.querySelectorAll('button') || [])].find(x => /Забрать/.test(x.textContent))?.click(); }, title);
+  await capture(p, 'path1', async () => {
+    await cap(p, '🧭 Путь новичка', 'Меню → Путь новичка'); await p.evaluate(() => window.__aethOpen.path()); await p.waitForTimeout(2600);
+    await cap(p, '🎁 Шаг выполнен — забери награду', '', true); console.log('gear ready', await claim('Новая вещь')); await p.waitForTimeout(1300); await press('Новая вещь'); await p.waitForTimeout(1700);
+  });
+  await capture(p, 'path2', async () => {
+    await cap(p, '👑 5 уровень = Premium на сутки', '', true); console.log('lvl5 ready', await claim('5 уровень')); await p.waitForTimeout(1800); await press('5 уровень'); await p.waitForTimeout(4200);
+  });
+  console.log('premium', s.world.tables.players.find(x => String(x.telegram_id) === ME)?.premium_until);
+  await s.close();
+}
 const which = process.argv[2] || 'all';
-for (const [k, fn] of Object.entries({cards, battle, horde})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
+for (const [k, fn] of Object.entries({cards, battle, horde, path: pathScene})) if (which === 'all' || which.split(',').includes(k)) { try { await fn(); } catch (e) { console.log(k, 'failed', e.stack); } }
 process.exit(0);
