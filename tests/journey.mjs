@@ -2,7 +2,7 @@
 import {strict as assert} from 'node:assert';
 import {DatabaseSync} from 'node:sqlite';
 import {registerHooks} from 'node:module';
-import {trail,chapters} from '../addons/journey-v4.js';
+import {trail,chapters,storyProgress} from '../addons/journey-v5.js';
 import {guardMana,fieldPotion} from '../tgcloud/lib/skills.js';
 const hero={level:5,regionProgress:{}};
 assert.equal(trail(hero).length,9);
@@ -16,6 +16,13 @@ assert.equal(trail(hero)[1].need,'');
 hero.level=120;
 for(const [id] of chapters) hero.regionProgress[id]={kills:12,eliteWins:5,bossWins:1};
 assert.ok(trail(hero).every(r=>r.done&&r.score===9));
+assert.ok(storyProgress(trail(hero)).every(r=>r.passages.length===4));
+const newHero={level:100,regionProgress:{reg_plains:{kills:6,eliteWins:1},reg_dragon:{kills:6,eliteWins:2,bossWins:1}}};
+const preview=storyProgress(trail(newHero));assert.equal(preview[0].passages.length,2);
+assert.equal(preview[8].passages.length,0);assert.equal(preview[8].done,true);
+newHero.regionProgress.reg_plains.eliteWins=2;assert.equal(storyProgress(trail(newHero))[0].passages.length,3);
+newHero.regionProgress.reg_plains.bossWins=1;newHero.ascension={rank:'D'};assert.equal(storyProgress(trail(newHero))[1].passages.length,1);
+
 assert.equal(guardMana({mp:30,maxMp:100},{blockMana:5}),30);
 assert.equal(guardMana({mp:95,maxMp:100}),5);
 assert.equal(fieldPotion({hp:1,maxHp:100}),40);
@@ -107,10 +114,40 @@ const {readFileSync,readdirSync}=await import('node:fs');
 const dist=new URL('../dist/',import.meta.url);
 const html=readFileSync(new URL('index.html',dist),'utf8');
 const imports=JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports;
-assert.ok(Object.values(imports).includes('/assets/aeth-shell-v3.js'));
+assert.ok(Object.values(imports).includes('/assets/aeth-shell-v4.js'));
 for(const path of Object.values(imports)){
   const src=readFileSync(new URL(path.slice(1),dist),'utf8');
   assert.doesNotMatch(src,/BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF/);
 }
 assert.ok(!readdirSync(new URL('assets/',dist)).some(f=>/^(?:BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF)/.test(f)));
 console.log('Two live interfaces; retired assets and loaders removed OK');
+const {executeHeroCommand}=await import('../tgcloud/lib/heroCommands.js');
+const {catalog:liveCatalog}=await import('../tgcloud/lib/recipeCatalog.js');
+const recipeSave={resetVersion:0,player:{id:'hero-command',userId:'701',name:'Hero',level:30,worldPlace:'settlement',maxInventorySlots:30,alchemyLevel:1,alchemyEnergy:50,alchemyExp:0,miningLevel:1,silver:0,equipped:{},statsSummary:{},inventory:[{id:'protected',name:'Уголь',type:'ore',stackCount:9,isLocked:true},{id:'free',name:'Уголь',type:'ore',stackCount:2}]}};
+const cmd={kind:'alchemy',recipeId:'alc_hp_small'};
+const crafted=executeHeroCommand(recipeSave,cmd,{random:()=>.5,id:()=>'test'});
+assert.ok(crafted.success);assert.equal(crafted.player.alchemyEnergy,46);assert.equal(crafted.player.inventory.find(i=>i.id==='protected').stackCount,9);
+assert.equal(crafted.player.inventory.find(i=>i.templateId==='alc_hp_small').stackCount,2);
+assert.equal(executeHeroCommand({...recipeSave,player:{...recipeSave.player,worldPlace:'field'}},cmd).success,false);
+assert.equal(executeHeroCommand({...recipeSave,player:{...recipeSave.player,inventory:[recipeSave.player.inventory[0]]}},cmd).success,false);
+const writeHero=(baseRev,save)=>handleCloudSave({path:'/api/ae-save',method:'POST',body:{baseRev,device:'test',data:JSON.stringify(save)}},'701',false,0);
+assert.equal((await writeHero(0,recipeSave)).status,200);
+const command=(op,rev=1,recipe=cmd,user='701')=>handleCloudSave({path:'/api/ae-save/command',method:'POST',body:{operationId:op,baseRev:rev,hero:'hero-command',resetVersion:0,command:recipe}},user,false,0);
+const op=crypto.randomUUID();
+const pair=await Promise.all([command(op),command(op)]);
+assert.deepEqual(pair.map(x=>x.status),[200,200]);assert.ok(pair.some(x=>x.body.replayed));
+const applied=JSON.parse(pair[0].body.data);assert.equal(applied.player.alchemyEnergy,46);assert.equal(applied.player.inventory.find(i=>i.templateId==='alc_hp_small').stackCount,2);
+assert.equal((await command(op,1,{kind:'alchemy',recipeId:'alc_mp_small'})).status,409);
+assert.equal((await command(crypto.randomUUID(),1)).status,409);
+assert.equal((await command(crypto.randomUUID(),2)).status,422);
+const old={...applied};delete old.engineReceipts;assert.equal((await writeHero(2,old)).status,200);
+const replay=await command(op);assert.ok(replay.body.replayed);assert.equal(replay.body.rev,3);
+assert.equal(JSON.parse(replay.body.data).player.alchemyEnergy,46);
+assert.equal((await command(op,1,cmd,'702')).status,409);
+// Exercise each actual recipe with legal stock and highest skills (all class and regional variants).
+for(const [kind,list] of [['alchemy',liveCatalog.alchemy],['craft',liveCatalog.crafting]])for(const r of list){
+ const save={player:{...recipeSave.player,level:120,alchemyLevel:100,miningLevel:100,alchemyEnergy:100,smithingXp:10000,classId:r.result?.targetClass||'warrior',statsSummary:{monstersKilled:100},inventory:r.ingredients.map((i,j)=>({id:'i'+j,name:i.name,type:'material',stackCount:i.count}))}};
+ const res=executeHeroCommand(save,{kind,recipeId:r.id},{random:()=>.7,id:()=>r.id});
+ assert.ok(res.success,r.id+': '+res.message);
+}
+console.log('Server command CAS, replay, protection, ownership and full recipe catalog OK',liveCatalog.alchemy.length,liveCatalog.crafting.length);

@@ -25,6 +25,7 @@ async function handle(input, ctx) {
   if (!Number.isSafeInteger(tgUser?.id) || tgUser.id <= 0) return {status: 401, body: {code: 'UNAUTHORIZED', error: 'Откройте игру из Telegram.'}};
   // Several heroes on one account: the Mini App names the hero (input.char = 1 or 2); hero 1 is the Telegram id itself.
   const slot = input?.char == null ? 0 : Number(input.char);
+  if (!Number.isInteger(slot)||slot<0||slot>2) return {status:400,body:{error:'Невідомий слот героя.'}};
   const user = slot ? {...tgUser, id: charId(tgUser.id, slot), username: undefined} : tgUser;
   const startParam = slot ? undefined : ctx.initData.start_param;   // invitations count once per account (hero 1)
   if (input && 'char' in input) { input = {...input}; delete input.char; }
@@ -54,7 +55,7 @@ async function handle(input, ctx) {
   if (String(input?.path || '').startsWith('/api/ae-save')) { try {
     // A deleted alt retains its account slot, but must not revive a prior generation.
     let resetVersion = null;
-    if (slot) {
+    if (slot || input.path === '/api/ae-save/command') {
       const {state} = await nativeTransactions.read(PRODUCTION_DOCUMENT);
       const denied = slotDenied(state, tgUser.id, slot, at); if (denied) return denied;
       resetVersion = Number((state.tables.players || []).find(p => String(p.telegram_id) === String(user.id))?.reset_version || 0);

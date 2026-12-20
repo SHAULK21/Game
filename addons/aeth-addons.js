@@ -1,4 +1,4 @@
-import {installJourney} from "./journey-v4.js";
+import {installJourney} from "./journey-v5.js";
 // Aethelgard add-ons: item merging, friends & private messages, co-op dungeons, wiki,
 // story scenes for first visits, extra UI/combat sounds. Plain DOM, no build step.
 // Talks to the game through window.__aethBridge (set by the game provider on every render).
@@ -1977,6 +1977,7 @@ import {installJourney} from "./journey-v4.js";
   }
   async function cloudInit() {
     if (!tgUid()) return setTimeout(cloudInit, 1500);
+    const pending=readHeroCommand();if(pending){if(!me()?.id)return setTimeout(cloudInit,1000);return resumeHeroCommand(pending,true);}
     let m; try { m = await cloudApi('/api/ae-save'); } catch { return setTimeout(cloudInit, 20000); }
     const raw = localStorage.getItem(SAVE_KEY()), localRev = Number(localStorage.getItem(cKey('rev'))) || 0, expect = Number(sessionStorage.getItem('aeth_cloud_expect')) || 0;
     if (expect) { sessionStorage.removeItem('aeth_cloud_expect'); if (m.rev === expect && raw && progressSig(raw) !== localStorage.getItem(cKey('sig'))) { const full = await cloudApi('/api/ae-save?full=1'); if (full?.data) { localStorage.setItem(SAVE_KEY(), full.data); markSynced(full.rev, full.data); return location.reload(); } } }
@@ -2007,6 +2008,94 @@ import {installJourney} from "./journey-v4.js";
     catch (e) { if (/409|другого|conflict/i.test(String(e?.message || e)) || e?.status === 409) { try { const m = await cloudApi('/api/ae-save'); if (m.resetRequired) { cloudReady = false; return cloudInit(); } cloudChoose(m, raw); } catch {} } }
     finally { cloudBusy = false; }
   }
+  // Server command lane: synchronize the existing local save, then execute a named command on its accepted revision.
+  // Pending intent is persisted before the request, so a lost response never creates a second craft.
+  const heroCommandKey=()=>cKey('pending_command_v1');
+  function readHeroCommand(){try{return JSON.parse(localStorage.getItem(heroCommandKey())||'null')}catch{return null}}
+  function saveHeroCommand(p){localStorage.setItem(heroCommandKey(),JSON.stringify(p));if(!readHeroCommand())throw Error('Не вдалося зберегти команду.')}
+  function forgetHeroCommand(){localStorage.removeItem(heroCommandKey())}
+  const commandFail=message=>({success:false,message});
+  function commandRetry(p,overlay){
+    const card=overlay.querySelector('.ae-cloud-card');card.replaceChildren(h('b',{},'З’єднання перервано. Результат ще невідомий.'),
+      h('p',{},'Повтори ту саму команду — матеріали не спишуться двічі.'),
+      h('button',{class:'ae-btn ae-wide ae-primary',onclick:()=>resumeHeroCommand(p,true)},'Повторити'));
+  }
+  // Apply only fields changed by this command. The busy gate prevents additional gameplay actions while it is pending.
+  function applyHeroCommand(before,after){
+    const old=before.player,next=after.player;
+    B()?.setPlayer(cur=>{
+      if(!cur||cur.id!==next.id)return cur;
+      const beforeItems=new Map(old.inventory.map(x=>[x.id,x])),afterItems=new Map(next.inventory.map(x=>[x.id,x]));
+      let inventory=cur.inventory.flatMap(i=>{
+        const prior=beforeItems.get(i.id),fresh=afterItems.get(i.id);if(!prior)return [i];
+        const delta=(fresh?.stackCount??(fresh?1:0))-(prior.stackCount??1);
+        if(!delta)return [i];const count=(i.stackCount??1)+delta;
+        return count>0?[{...i,stackCount:count}]:[];
+      });
+      for(const i of next.inventory)if(!beforeItems.has(i.id)&&!inventory.some(x=>x.id===i.id))inventory.push(i);
+      let out={...cur,inventory};
+      for(const k of ['silver','smithingXp','alchemyEnergy','alchemyExp']){
+        if(next[k]!==old[k])out[k]=Math.max(0,(cur[k]||0)+(next[k]||0)-(old[k]||0));
+      }
+      if(next.alchemyLevel!==old.alchemyLevel)out.alchemyLevel=Math.max(cur.alchemyLevel||1,next.alchemyLevel);
+      const made=(next.statsSummary?.potionsCrafted||0)-(old.statsSummary?.potionsCrafted||0);
+      if(made)out.statsSummary={...cur.statsSummary,potionsCrafted:(cur.statsSummary?.potionsCrafted||0)+made};
+      return out;
+    });
+  }
+  // Use the exact same operationId on retries. On a restart, install the accepted snapshot before releasing controls.
+  async function resumeHeroCommand(p,recovering=false,existingLock=false){
+    if(!p||(!existingLock&&cloudBusy))return commandFail('Дочекайся синхронізації.');
+    const key=heroCommandKey(), hero=String(me()?.id||'');
+    if(p.hero!==hero){forgetHeroCommand();cloudReady=true;return commandFail('Герой змінився.')}
+    cloudBusy=true;cloudReady=false;
+    const release=existingLock?()=>{}:B()?.busy?.()||(()=>{});
+    const overlay=cloudOverlay('Зберігаємо результат ремесла…');
+    try{
+      const {before:_before,...request}=p;let timeout;const r=await Promise.race([cloudApi('/api/ae-save/command','POST',request),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),15000)})]).finally(()=>clearTimeout(timeout));
+      if(key!==heroCommandKey()||String(me()?.id)!==hero)return commandFail('Герой змінився.');
+      if(typeof r.data!=='string')throw Error('Відсутнє підтверджене збереження.');
+      const after=JSON.parse(r.data), before=JSON.parse(p.before);
+      if(String(after.player?.id)!==hero)throw Error('Герой змінився.');
+      if(recovering||r.replayed||r.rev!==r.commandRev){
+        // The old page may have applied a result already. Restore once rather than applying a delta again.
+        localStorage.setItem(SAVE_KEY(),r.data);
+        localStorage.setItem(cKey('rev'),String(r.rev));localStorage.setItem(cKey('sig'),progressSig(r.data));
+        forgetHeroCommand();sessionStorage.setItem('aeth_cloud_expect',String(r.rev));location.reload();
+        return {success:true,message:r.message};
+      }
+      applyHeroCommand(before,after);
+      localStorage.setItem(SAVE_KEY(),r.data);forgetHeroCommand();
+      cloudReady=true;markSynced(r.rev,r.data);overlay.remove();
+      setTimeout(()=>{try{B()?.flushProgress?.()}catch{}},150);
+      return {success:true,message:r.message};
+    }catch(e){
+      if(e.status===422||e.status===400){forgetHeroCommand();cloudReady=true;overlay.remove();return commandFail(e.message)}
+      if(e.status===409){forgetHeroCommand();overlay.remove();cloudReady=true;setTimeout(cloudInit,100);return commandFail(e.message)}
+      commandRetry(p,overlay);return commandFail('Результат ще невідомий. Повтори команду.');
+    }finally{release();cloudBusy=false;}
+  }
+  window.__aethHeroCommand=async(kind,recipeId)=>{
+    if(!cloudReady||cloudBusy||!B()?.canAct?.()||me()?.worldPlace!=='settlement')return commandFail('Дочекайся синхронізації та повернися в поселення.');
+    if(readHeroCommand())return resumeHeroCommand(readHeroCommand(),true);
+    cloudBusy=true;cloudReady=false;const release=B()?.busy?.()||(()=>{});const overlay=cloudOverlay('Синхронізуємо матеріали…');
+    try{
+      B()?.flushProgress?.();const raw=localStorage.getItem(SAVE_KEY()),save=JSON.parse(raw);
+      if(!save?.player||String(save.player.id)!==String(me()?.id))throw Error('Герой ще завантажується.');
+      let rev=Number(localStorage.getItem(cKey('rev')))||0;
+      if(!rev||progressSig(raw)!==localStorage.getItem(cKey('sig'))){
+        const r=await cloudApi('/api/ae-save','POST',{baseRev:rev,device:deviceId,data:raw,...(cloudForce?{force:true}:{})});
+        rev=r.rev;cloudForce=false;localStorage.setItem(cKey('rev'),String(rev));localStorage.setItem(cKey('sig'),progressSig(raw));
+      }
+      const p={operationId:crypto.randomUUID(),baseRev:rev,resetVersion:Number(save.resetVersion||0),hero:String(save.player.id),device:deviceId,command:{kind,recipeId},before:raw};
+      // Do not send the client snapshot back as part of the command; it is retained locally only for reconciliation.
+      saveHeroCommand(p);overlay.remove();
+      return await resumeHeroCommand(p,false,true);
+    }catch(e){
+      overlay.remove();cloudReady=true;if(e.status===409)setTimeout(cloudInit,100);
+      return commandFail(e.message||'Не вдалося синхронізувати матеріали.');
+    }finally{release();cloudBusy=false}
+  };
   // Menu → «Перенос героя»: see both heroes and move one by hand, in either direction
   function openCloudPanel() {
     openPanel('☁️ Перенос героя', async body => {
