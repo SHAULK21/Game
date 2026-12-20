@@ -6,17 +6,17 @@ import {usePotion, pbAtk, pbCrit, pbIn, pbTick, throwDmg, poisonDot} from './pot
 import {pushEvent, logQuest} from './arenaExtras.js';
 import {blendedStats, saveStats, kitOf} from './heroStats.js';
 import {companionOf, compStats, giveCompanionXp, COMP_ROLES, UNLOCK, isPaid, compImg} from './companions.js';
-import {castSkill, crossPreview, outMult, inMult, CROSS, setupOf, gemProcs} from './skills.js';
+import {guardMana, fieldPotion, castSkill, crossPreview, outMult, inMult, CROSS, setupOf, gemProcs} from './skills.js';
 
 const MAX_MEMBERS = 3, ROOMS = 7, IDLE_MS = 30 * 60 * 1000;
 // Turn-based like the caves: every hero acts once per round (attack, any of their skills for mana, guard, potion),
 // then the enemy acts. No timers at all. Skills come from the hero's own skill list and talent tree (see skills.js);
 // a skill used right after an ally's setup skill triggers a cross-hero combo.
 const ACTIONS = new Set(['attack', 'skill', 'guard', 'potion', 'hurry', 'item']);
-const POTIONS = 3, GUARD_MP = 0.25;
+const POTIONS = 3;
 // Tuned by simulation: a full run takes ~1.5–4 min; careless duos at the minimum level often fall to the boss.
-const HP_TUNE = {goblin_cave: 1.4, spider_den: 1.3, crypt_depths: 0.75, rift_gate: 0.35};
-const ATK_TUNE = 2.4 * 0.55; // turn-based: the enemy acts once per round (tuned by simulation)
+const HP_TUNE = {goblin_cave: 1.32, spider_den: 0.99, crypt_depths: 0.46, rift_gate: 0.205};
+const ATK_TUNE = 1.18; // turn-based: the enemy acts once per round (tuned by simulation)
 const FOE_INFO = {
   'Гоблин-разведчик': 'Шустрый и трусливый. Бьёт исподтишка, но быстро выдыхается.', 'Гоблин-лучник': 'Держится в тени и пускает стрелы в самого раненого.',
   'Гоблин-шаман': 'Бормочет заклинания над костями. Опасен, если затянуть бой.', 'Гоблин-громила': 'Огромная дубина и толстая шкура. Удары медленные, но тяжёлые.',
@@ -230,9 +230,9 @@ function botAct(world, room, d, b, now) {
   b.mp = Math.min(b.maxMp, (b.mp || 0) + Math.round(b.maxMp * 0.1));
   const downed = ally.find(m => m.hp <= 0 && !m.bot) || ally.find(m => m.hp <= 0);
   const hurt = team.filter(m => m.hp > 0).sort((x, y) => x.hp / x.maxHp - y.hp / y.maxHp)[0];
-  if (b.hp < b.maxHp * 0.3 && b.potions > 0 && b.role !== 'heal') { b.potions--; const v = Math.round(b.maxHp * 0.4); b.hp = Math.min(b.maxHp, b.hp + v); log(room, `🧪 ${b.name} пьёт зелье: +${v} HP`, now); return; }
+  if (b.hp < b.maxHp * 0.3 && b.potions > 0 && b.role !== 'heal') { b.potions--; const v = fieldPotion(b); b.hp = Math.min(b.maxHp, b.hp + v); log(room, `🧪 ${b.name} пьёт зелье: +${v} HP`, now); return; }
   if (b.role === 'heal') {
-    if (downed && b.potions > 0) { b.potions--; const v = Math.round(downed.maxHp * 0.3); downed.hp = v; log(room, `🧪 ${b.name} поднимает ${downed.name}: +${v} HP`, now); return; }
+    if (downed && b.potions > 0) { b.potions--; const v = fieldPotion(downed, true); downed.hp = v; log(room, `🧪 ${b.name} поднимает ${downed.name}: +${v} HP`, now); return; }
     if (hurt && hurt.hp < hurt.maxHp * 0.55 && b.mp >= 30) { b.mp -= 30; const v = Math.round(b.atk * 0.9 + hurt.maxHp * 0.1); hurt.hp = Math.min(hurt.maxHp, hurt.hp + v); log(room, `💚 ${b.name} лечит ${hurt.name}: +${v} HP`, now); return; }
   }
   if (b.role === 'tank' && foe.intent && foe.intent.kind !== 'aoe' && !team.some(m => m.guard) && (foe.intent.kind === 'heavy' || (foe.intent.targetId && !same(foe.intent.targetId, b.id)))) {
@@ -411,13 +411,13 @@ export async function handleCoopRequest(world, input, user, now, notify) {
       const gp = gemProcs(self, room.foe, kit);
       log(room, `${self.name} атакует: ${dmg}${crit ? ' (крит!)' : ''}${gp.length ? ', ' + gp.join(', ') : ''}`, now);
     } else if (action === 'guard') {
-      self.guard = true; const mpGain = Math.round(self.maxMp * (GUARD_MP + (t.blockMana || 0) / 100)); self.mp = Math.min(self.maxMp, self.mp + mpGain);
+      self.guard = true; const mpGain = guardMana(self, t); self.mp = Math.min(self.maxMp, self.mp + mpGain);
       const heal = t.defendHeal ? Math.round(self.maxHp * t.defendHeal / 100) : 0; if (heal) self.hp = Math.min(self.maxHp, self.hp + heal);
       log(room, `🛡️ ${self.name} в защите: прикрывает отряд, +${mpGain} MP${heal ? `, +${heal} HP` : ''}`, now);
     } else if (action === 'potion') {
       if (self.potions <= 0) return fail('Зелья закончились.');
       self.potions--; const team = present(room), target = team.find(m => same(m.id, body.targetId)) || self;
-      const revive = target.hp === 0, amount = Math.round(target.maxHp * (revive ? 0.3 : 0.4)); target.hp = Math.min(target.maxHp, target.hp + amount);
+      const revive = target.hp === 0, amount = fieldPotion(target, revive); target.hp = Math.min(target.maxHp, target.hp + amount);
       log(room, revive ? `🧪 ${self.name} поднимает ${target.name} зельем (+${amount} HP)` : `🧪 ${self.name} пьёт зелье${target !== self ? ' за ' + target.name : ''}: +${amount} HP (осталось ${self.potions})`, now);
     }
     self.acted = true;

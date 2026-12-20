@@ -41,7 +41,11 @@ import {handleGlobalChat} from './globalChat.js';
 import {handleSeason} from './season.js';
 import {handleMentor} from './mentor.js';
 
+import {withReceipts} from "./rewardReceipts.js";
 export async function handleSocialRequest(world, input, user, now, native) {
+  return withReceipts(world,input,user,now,()=>dispatchSocial(world,input,user,now,native));
+}
+async function dispatchSocial(world,input,user,now,native) {
   { const p = String(input?.path || '').split('?')[0];
     if (p.startsWith('/api/ae-season')) return handleSeason(world, input, user, now);
     if (p.startsWith('/api/ae-mentor')) return handleMentor(world, input, user, now);

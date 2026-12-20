@@ -4,7 +4,7 @@
 import {logQuest} from './arenaExtras.js';
 import {boardPush} from './npc.js';
 import {blendedStats, baseStats, saveStats, kitOf} from './heroStats.js';
-import {castSkill, outMult, inMult, gemProcs} from './skills.js';
+import {guardMana, fieldPotion, castSkill, outMult, inMult, gemProcs} from './skills.js';
 import {usePotion, pbAtk, pbCrit, pbIn, pbTick, throwDmg, poisonDot} from './potions.js';
 
 const rows = (world, n) => (world.tables[n] ||= []);
@@ -128,10 +128,10 @@ function exchange(world, me, run, action, now, events, skillId) {
   run.maxMp ||= h.maxMp || 100; run.mp ??= run.maxMp;
   if (action === 'potion') {
     if (run.potions <= 0) { events.push({t: 'info', text: 'Зелья закончились'}); action = 'attack'; }
-    else { run.potions--; const v = Math.round(h.maxHp * 0.4); run.hp = Math.min(h.maxHp, run.hp + v); events.push({t: 'heal', v}); run.log.push(`🧪 Зелье: +${v} HP`); }
+    else { run.potions--; const v = fieldPotion({...run, maxHp: h.maxHp}); run.hp = Math.min(h.maxHp, run.hp + v); events.push({t: 'heal', v}); run.log.push(`🧪 Зелье: +${v} HP`); }
   }
   let guard = false;
-  if (action === 'defend') { guard = true; run.mp = Math.min(run.maxMp, run.mp + Math.round(run.maxMp * 0.12)); run.log.push('🛡️ Защитная стойка: −50% урона, +12% маны'); }
+  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
   if (action === 'skill') {
     const sk = (kit.skills || []).find(x => x.id === skillId);
     if (!sk || sk.mana > run.mp) action = 'attack';

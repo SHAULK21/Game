@@ -38,16 +38,27 @@ export async function handleCloudSave(input, userId, isAdmin = false) {
   // a lower hero never replaces a higher one silently (old clients included): the player has to choose
   if (row && !b.force && (Number(save.player.level) || 1) < (Number(row.level) || 1)) return {status: 409, body: {conflict: true, lower: true, ...meta(row)}};
   // someone else (another device) saved after this device last synced: do not overwrite silently
-  if (row && !b.force && Number(b.baseRev) !== cur && row.device !== device) return {status: 409, body: {conflict: true, ...meta(row)}};
+  if (Number(b.baseRev ?? 0) !== cur) return {status: 409, body: {conflict: true, ...meta(row)}};
   const now = new Date().toISOString(), level = Math.max(1, Math.min(999, Number(save.player.level) || 1)), name = String(save.player.name || '').slice(0, 40);
   const enc = encodeDocument(data);
   // keep the replaced hero when the new one is weaker or comes from another device: «Вернуть прошлую версию» can bring it back
   if (row && (level < (Number(row.level) || 1) || row.device !== device || b.force)) {
     const bak = me + '#bak';
-    await db.run('DELETE FROM cloud_saves WHERE user_id=:u', {':u': bak});
-    await db.run('INSERT INTO cloud_saves (user_id, rev, saved_at, device, level, hero_name, data) VALUES (:u, :r, :t, :d, :l, :n, :x)', {':u': bak, ':r': cur, ':t': row.saved_at, ':d': row.device, ':l': Number(row.level) || 1, ':n': row.hero_name || '', ':x': row.data});
+    await db.run(`INSERT INTO cloud_saves (user_id, rev, saved_at, device, level, hero_name, data)
+      SELECT :bak, rev, saved_at, device, level, hero_name, data FROM cloud_saves WHERE user_id=:u AND rev=:cur
+      ON CONFLICT(user_id) DO UPDATE SET rev=excluded.rev, saved_at=excluded.saved_at, device=excluded.device,
+        level=excluded.level, hero_name=excluded.hero_name, data=excluded.data
+      WHERE excluded.rev > cloud_saves.rev`, {':bak': bak, ':u': me, ':cur': cur});
   }
-  if (row) await db.run('UPDATE cloud_saves SET rev=:r, saved_at=:t, device=:d, level=:l, hero_name=:n, data=:x WHERE user_id=:u', {':r': cur + 1, ':t': now, ':d': device, ':l': level, ':n': name, ':x': enc, ':u': me});
-  else await db.run('INSERT INTO cloud_saves (user_id, rev, saved_at, device, level, hero_name, data) VALUES (:u, 1, :t, :d, :l, :n, :x)', {':u': me, ':t': now, ':d': device, ':l': level, ':n': name, ':x': enc});
+  const params = {':u': me, ':t': now, ':d': device, ':l': level, ':n': name, ':x': enc};
+  const result = row
+    ? await db.run(`UPDATE cloud_saves SET rev=rev+1, saved_at=:t, device=:d, level=:l, hero_name=:n, data=:x
+        WHERE user_id=:u AND rev=:cur RETURNING rev`, {...params, ':cur': cur})
+    : await db.run(`INSERT INTO cloud_saves (user_id, rev, saved_at, device, level, hero_name, data)
+        VALUES (:u, 1, :t, :d, :l, :n, :x) ON CONFLICT(user_id) DO NOTHING RETURNING rev`, params);
+  if (result.rowsAffected !== 1) {
+    const current = await db.get('SELECT rev, saved_at, device, level, hero_name FROM cloud_saves WHERE user_id=:u', {':u': me});
+    return {status: 409, body: {conflict: true, ...meta(current)}};
+  }
   return {status: 200, body: {rev: cur + 1, savedAt: now}};
 }

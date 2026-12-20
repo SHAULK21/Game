@@ -1,7 +1,7 @@
 // Clan extras on top of the engine's clans: member contribution, clan quests, a daily chest, clan bonuses,
 // the weekly clan rating (top-3 rewards), clan wars, join requests, welcome message + emblem, and the raid
 // as a real turn-based fight against the Gate Guardian (with combos from clanmates' skills).
-import {castSkill, outMult, inMult, gemProcs, setupOf} from './skills.js';
+import {guardMana, fieldPotion, castSkill, outMult, inMult, gemProcs, setupOf} from './skills.js';
 import {usePotion, pbAtk, pbCrit, pbIn, pbTick, throwDmg, poisonDot} from './potions.js';
 import {blendedStats, realStats, baseStats, kitOf, saveStats} from './heroStats.js';
 
@@ -193,8 +193,8 @@ export function raidTurn(world, me, run, action, skillId, item) {
   }
   let guard = false;
   run.vampTurn = 0;
-  if (action === 'potion') { if (run.potions > 0) { run.potions--; const v = Math.round(h.maxHp * 0.4); run.hp = Math.min(h.maxHp, run.hp + v); run.log.push(`🧪 Зелье: +${v} HP`); } else action = 'attack'; }
-  if (action === 'defend') { guard = true; run.mp = Math.min(run.maxMp, run.mp + Math.round(run.maxMp * 0.12)); run.log.push('🛡️ Вы в защитной стойке (−50% урона, +12% маны)'); }
+  if (action === 'potion') { if (run.potions > 0) { run.potions--; const v = fieldPotion({...run, maxHp: h.maxHp}); run.hp = Math.min(h.maxHp, run.hp + v); run.log.push(`🧪 Зелье: +${v} HP`); } else action = 'attack'; }
+  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
   if (action === 'skill') {
     const sk = (kit.skills || []).find(x => x.id === skillId);
     if (!sk || sk.mana > run.mp) action = 'attack';

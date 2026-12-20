@@ -1,3 +1,4 @@
+import {installJourney} from "./journey-v1.js";
 // Aethelgard add-ons: item merging, friends & private messages, co-op dungeons, wiki,
 // story scenes for first visits, extra UI/combat sounds. Plain DOM, no build step.
 // Talks to the game through window.__aethBridge (set by the game provider on every render).
@@ -115,7 +116,8 @@
   }
   async function api(path, method = 'GET', body) {
     const b = B(); if (!b) throw new Error('Игра ещё загружается.');
-    if (method !== 'GET' && STATS_PATHS.test(path)) { const st = heroStatsPayload(); if (st) body = {...(body || {}), stats: st}; }
+    if (body?.receiptHero && path!=="/api/ae-receipts") checkedHero = "";
+    if (method !== "GET" && STATS_PATHS.test(path)) { const st = heroStatsPayload(); if (st) body = {...(body || {}), stats: st}; }
     return b.api(path, method === 'GET' ? {} : {method, body: JSON.stringify(body || {})});
   }
   // Keep the server copy fresh so duel opponents fight against your current gear too.
@@ -700,20 +702,10 @@
       catch (e) { if (!/восстанавливается|часто/.test(cleanError(e))) toast(cleanError(e)); if (!fast) sfx.play('fail'); } finally { if (!fast) busy = false; refresh(); }
     };
     const claim = async () => {
-      const r = await post('/api/coop/claim', {}); const rw = r?.reward; if (!rw) return;
+      const r = await post('/api/coop/claim', {receiptHero:receiptHero()}); const rw = r?.reward; if (!rw) return;
       if (r.alreadyClaimed) return toast('Награда уже получена.');
       const b = B();
-      b.setPlayer(p => {
-        if (!p) return p;
-        let next = {...p, gold: (p.gold || 0) + rw.gold, silver: (p.silver || 0) + rw.silver};
-        if (rw.fragment) {
-          const inv = next.inventory.slice(), i = inv.findIndex(x => x.templateId === 'ascension_fragment' && !x.serverOwned && !x.isLocked);
-          if (i >= 0) inv[i] = {...inv[i], stackCount: (inv[i].stackCount || 1) + 1};
-          else inv.push({id: 'coop_' + uuid4(), templateId: 'ascension_fragment', name: 'Осколок вознесения', type: 'material', rarity: 'rare', level: 1, upgradeLevel: 0, icon: '✦', stats: {}, sellPrice: 0, disassembleYield: {}, stackCount: 1});
-          next = {...next, inventory: inv};
-        }
-        return b.gainExp ? b.gainExp(next, rw.exp).player : {...next, exp: (next.exp || 0) + rw.exp};
-      });
+      creditClaim(r);
       b.sound?.playVictory?.();
       toast(`Награда: +${fmt(rw.gold)} 🪙 +${fmt(rw.silver)} 🥈 +${fmt(rw.exp)} опыта${rw.fragment ? ' + Осколок вознесения' : ''}`);
       state.mine = null; load();
@@ -945,7 +937,7 @@
     if (openPanelState || p.worldJourney || document.documentElement.hasAttribute('data-in-combat') || document.querySelector('.ae-story, .ae-travel-card, .fantasy-travel-overlay, .world-travel-overlay')) return;
     seen.add(region); localStorage.setItem(storyKey(), JSON.stringify([...seen]));
     const [img, title, text] = STORY[region];
-    showStory(img, 'Новая земля', title, text, 'Продолжить путь');
+    showStory(img, 'Новий край', title, text, 'Продовжити шлях');
   }
   // A story window the first time a section is opened (once per hero).
   const STORIES = {
@@ -1839,7 +1831,7 @@
         if (last.some(l => l.crit)) sfx.play('heavy'); else if (last.some(l => l.heal)) sfx.play('magic'); else sfx.play('hit');
         if (duel && duel.status !== 'active') { sfx.play(duel.status === 'won' ? 'bell' : 'fail'); info = await api('/api/duel'); } }
       catch (e) { toast(cleanError(e)); } finally { busy = false; st.rerender(); } };
-    const claim = async () => { try { const r = await api('/api/duel/claim', 'POST', {}); const b = B(); b.setPlayer(p => { if (!p) return p; const n = {...p, gold: (p.gold || 0) + r.reward.gold}; return b.gainExp ? b.gainExp(n, r.reward.exp).player : n; });
+    const claim = async () => { try { const r = await api("/api/duel/claim", "POST", {receiptHero:receiptHero()}); const b = B(); creditClaim(r);
         toast(`Награда: +${fmt(r.reward.gold)} 🪙 +${fmt(r.reward.exp)} опыта`); b.sound?.playVictory?.(); duel = {...duel, reward: {...duel.reward, claimed: true}}; st.rerender(); } catch (e) { toast(cleanError(e)); } };
     const bar = (cur, max, cls) => h('div', {class: 'ae-bar ' + (cls || '')}, h('i', {style: `width:${Math.max(0, Math.min(100, 100 * cur / Math.max(1, max)))}%`}), h('span', {}, `${fmt(cur)} / ${fmt(max)}`));
     const fighterCard = (f, foe) => h('div', {class: 'ae-card' + (foe ? ' ae-foe' : '')}, h('div', {class: 'ae-row'}, h('b', {class: 'ae-grow'}, (foe ? '👤 ' : '🛡️ ') + f.name), h('span', {class: 'ae-sub'}, `${f.className} · ${f.level} ур.${f.guard ? ' · 🛡️' : ''}`)),
@@ -1875,7 +1867,7 @@
           actions: [{kind: 'attack', label: 'Атака', disabled: busy, onClick: doAct('attack')},
             {kind: 'skill', label: 'Навыки', disabled: busy, attr: {'aria-expanded': String(skillsOpen), 'aria-controls': 'combat-skills'}, onClick: () => { skillsOpen = !skillsOpen; rerender(); }},
             {kind: 'defend', label: 'Защита (+25% MP)', disabled: busy, onClick: doAct('guard')},
-            {kind: 'potion', label: `Зелье (${potCount(mm.potions || 0)})`, disabled: busy, onClick: () => pickPotion({free: mm.potions || 0, freeText: '+35% HP', onFree: doAct('potion'),
+            {kind: 'potion', label: `Зелье (${potCount(mm.potions || 0)})`, disabled: busy, onClick: () => pickPotion({free: mm.potions || 0, freeText: '+40% HP', onFree: doAct('potion'),
               use: async it => { try { const r = await api('/api/duel/act', 'POST', {action: 'item', item: it}); duel = r.duel; feel(duel); if (duel && duel.status !== 'active') { sfx.play(duel.status === 'won' ? 'bell' : 'fail'); info = await api('/api/duel'); } st.rerender(); return true; } catch (e) { toast(cleanError(e)); return false; } }})}],
           secondary: [{label: 'Сдаться', kind: 'leave', onClick: () => confirm('Сдаться?') && act('/api/duel/act', {action: 'flee'})}],
           log: (D.log || []).map(l => l.text),
@@ -1949,8 +1941,8 @@
   const cKey = k => `aeth_cloud_${k}_${tgUid()}`;
   const deviceId = (() => { let d = localStorage.getItem('aeth_device_id'); if (!d) { d = (window.AethApk ? 'apk-' : 'tg-') + Math.random().toString(36).slice(2, 10); localStorage.setItem('aeth_device_id', d); } return d; })();
   // what counts as progress (not energy ticks or timestamps)
-  const progressSig = raw => { try { const s = JSON.parse(raw), pl = s.player || {}; const inv = (pl.inventory || []).map(i => (i.templateId || i.name) + 'x' + (i.stackCount || 1) + '+' + (i.upgradeLevel || 0)).sort().join(',');
-    const eq = Object.values(pl.equipped || {}).filter(Boolean).map(i => i.id).sort().join(','); let h = 0; const t = [pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, inv, eq, pl.statsSummary?.monstersKilled, pl.statsSummary?.battlesWon, JSON.stringify(pl.ascension || {}), (s.quests || []).length].join('|');
+  const progressSig = raw => { try { const s = JSON.parse(raw), pl = s.player || {}; let h = 0;
+    const t = JSON.stringify([pl.id, pl.rewardReceipts, pl.paragonExp, pl.paragonLevel, pl.regionalRewardsClaimed, pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, pl.inventory, pl.equipped, pl.statsSummary, pl.ascension, pl.attributes, pl.statPoints, pl.talents, pl.talentPoints, pl.regionProgress, pl.adventureJournal, pl.aeUniques, pl.paragon, pl.fishing, pl.miningExpedition, pl.worldPlace, pl.currentRegionId, s.quests]);
     for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); } catch { return ''; } };
   const heroOf = raw => { try { const pl = JSON.parse(raw).player || {}; return {name: pl.name || 'Герой', level: pl.level || 1, cls: CLASS_NAME?.[pl.classId] || pl.classId || ''}; } catch { return {name: 'Герой', level: 1}; } };
   let cloudReady = false, cloudBusy = false, cloudForce = false;  // cloudForce: the next push may lower the level (admin-set level)
@@ -1963,7 +1955,7 @@
       if (err) { const e = new Error(err.message || err.description || 'Ошибка сервера'); e.status = err.status || err.parameters?.status; return rej(e); }
       if (!r || r.status >= 400) { const e = new Error(r?.body?.error || 'HTTP ' + r?.status); e.status = r?.status; e.body = r?.body; return rej(e); }
       res(r.body); }); } catch (e) { rej(e); } });
-  const markSynced = (rev, raw) => { localStorage.setItem(cKey('rev'), String(rev)); localStorage.setItem(cKey('sig'), progressSig(raw)); };
+  const markSynced = (rev, raw) => { localStorage.setItem(cKey('rev'), String(rev)); localStorage.setItem(cKey('sig'), progressSig(raw)); void recoverClaims(raw); };
   function cloudOverlay(text) { document.querySelector('.ae-cloud')?.remove(); const o = h('div', {class: 'ae-cloud'}, h('div', {class: 'ae-cloud-card'}, h('div', {class: 'ae-cloud-spin'}), h('b', {}, text))); document.body.append(o); return o; }
   async function cloudRestore(m) {
     const full = await cloudApi('/api/ae-save?full=1'); if (!full?.data) return;
@@ -1974,7 +1966,7 @@
   function cloudChoose(m, raw) {
     cloudReady = false; document.querySelector('.ae-cloud')?.remove();
     const here = heroOf(raw), when = m.savedAt ? new Date(m.savedAt).toLocaleString('ru-RU', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : '';
-    const keepHere = async () => { if (here.level < m.level && !confirm(`Здесь герой ниже уровнем (${here.level} ур.), чем в облаке (${m.level} ур.). Точно оставить его? Облачный сохранится как прошлая версия.`)) return; box.remove(); try { const r = await cloudApi('/api/ae-save', 'POST', {baseRev: m.rev, device: deviceId, data: localStorage.getItem(SAVE_KEY()) || raw, force: true}); markSynced(r.rev, localStorage.getItem(SAVE_KEY()) || raw); cloudReady = true; toast('☁️ Этот герой сохранён — теперь он будет на всех устройствах.'); } catch (e) { toast(cleanError(e)); } };
+    const keepHere = async () => { if (here.level < m.level && !confirm(`Здесь герой ниже уровнем (${here.level} ур.), чем в облаке (${m.level} ур.). Точно оставить его? Облачный сохранится как прошлая версия.`)) return; const snapshot = localStorage.getItem(SAVE_KEY()) || raw; try { const r = await cloudApi('/api/ae-save', 'POST', {baseRev: m.rev, device: deviceId, data: snapshot, force: true}); box.remove(); markSynced(r.rev, snapshot); cloudReady = true; toast('☁️ Этот герой сохранён — теперь он будет на всех устройствах.'); } catch (e) { toast(cleanError(e)); } };
     const box = h('div', {class: 'ae-cloud'}, h('div', {class: 'ae-cloud-card ae-cloud-pick'},
       h('h2', {}, '☁️ Найдено два героя'), h('p', {}, 'На этом устройстве и на сервере разные сохранения. Выберите, каким героем играть на всех устройствах. Второе сохранение будет заменено.'),
       h('button', {type: 'button', class: 'ae-btn ae-wide' + (here.level >= m.level ? ' ae-primary' : ''), onclick: keepHere}, h('b', {}, `📱 С этого устройства: ${here.name}, ${here.level} ур.`)),
@@ -1991,7 +1983,7 @@
     const dirty = hasHero && progressSig(raw) !== localStorage.getItem(cKey('sig'));
     if (hasHero && m.rev > localRev && cloudWeaker(m, raw)) return cloudChoose(m, raw);  // the cloud hero is lower: ask
     if (!hasHero || (m.rev > localRev && !dirty)) return cloudRestore(m);   // newer hero on the server
-    if (m.rev > localRev && dirty) { if (progressSig(raw) && localStorage.getItem(cKey('sig')) === null && m.level === heroOf(raw).level && m.heroName === heroOf(raw).name) { markSynced(m.rev, raw); cloudReady = true; return cloudPush(); } return cloudChoose(m, raw); }
+    if (m.rev > localRev && dirty) return cloudChoose(m, raw);
     cloudReady = true; cloudPush();
   }
   async function cloudPush() {
@@ -3305,7 +3297,7 @@
           series: {label: 'Урон за бой', value: fmt(run.dealt), sub: hunt ? (run.text || '') : run.ally ? `🤝 Связка от ${run.ally.name} ждёт ваш атакующий навык` : 'Ваш навык с эффектом станет связкой для следующего соклановца'},
           actions: [{kind: 'attack', label: 'Атака', onClick: () => act('attack')},
             {kind: 'skill', label: 'Навыки', attr: {'aria-expanded': String(skillsOpen)}, onClick: () => { skillsOpen = !skillsOpen; rer(); }},
-            {kind: 'defend', label: 'Защита (+12% MP)', onClick: () => act('defend')},
+            {kind: 'defend', label: 'Захист (+25% MP)', onClick: () => act('defend')},
             {kind: 'potion', label: `Зелье (${potCount(run.potions || 0)})`, disabled: busy, onClick: () => pickPotion({free: run.potions || 0, freeText: '+40% HP', onFree: () => act('potion'),
               use: async it => { try { const before = run.foe.hp; run = (await api(base + '/act', 'POST', {action: 'item', item: it})).run; if (run.foe.hp < before) floatAt('[data-bv-foe]', '−' + fmt(before - run.foe.hp), 'is-dmg'); if (run.status === 'ended') loadClanX(true); rer(); return true; } catch (e) { toast(cleanError(e)); return false; } }})}],
           secondary: [{label: 'Отступить', onClick: async () => { if (!confirm('Отступить? Нанесённый урон засчитается, но новый бой — только завтра.')) return; try { run = (await api(base + '/leave', 'POST', {})).run; } catch (e) { toast(cleanError(e)); } rer(); }}],
@@ -4276,10 +4268,37 @@
     for (const b of document.querySelectorAll('[data-ae-quests-btn]')) { b.querySelector('.ae-qbadge')?.remove(); const x = questBadge(); if (x) b.append(x); }
   }
   setTimeout(refreshQuestBadge, 8000); setInterval(refreshQuestBadge, 60000);
-  function applyReward(w, b = B()) {
-    b.setPlayer(p => { if (!p) return p; let inv = p.inventory;
+  // Apply the reward and its receipt in the same player update. A lost reply
+  // is recovered from the server, never reconstructed from UI counters.
+  const receiptHero = () => String(me()?.id || '');
+  function creditClaim(r) {
+    if (!r?.reward || r.alreadyClaimed) return;
+    const w = r.reward;
+    applyReward({...w, fragments:w.fragments || Number(!!w.fragment)}, B(), r.receipt);
+    setTimeout(cloudPush, 1800);
+  }
+  let checkedHero = '', checking = false;
+  async function recoverClaims(snapshot) {
+    const hero = receiptHero();
+    if (!hero || checking || !cloudReady) return;
+    const player = snapshot && JSON.parse(snapshot).player;
+    const ack = player?.id === me()?.id ? (player.rewardReceipts || []) : [];
+    if (checkedHero === hero && !ack.length) return;
+    checking = true;
+    try {
+      const res = await api('/api/ae-receipts','POST',{receiptHero:hero,ack});
+      if (!cloudReady || receiptHero()!==hero || !Array.isArray(res.pending)) return;
+      checkedHero = hero;
+      for (const entry of res.pending) {
+        if (!me()?.rewardReceipts?.includes(entry.id)) creditClaim({...entry,receipt:entry.id});
+      }
+    } catch { checkedHero = ''; } finally { checking = false; }
+  }
+  setInterval(()=>{ if (!document.hidden && receiptHero()!==checkedHero) { const raw = localStorage.getItem(SAVE_KEY()); recoverClaims(raw && progressSig(raw)===localStorage.getItem(cKey('sig')) ? raw : null); } },12000);
+  function applyReward(w, b = B(), receipt) {
+    b.setPlayer(p => { if (!p || (receipt && p.rewardReceipts?.includes(receipt))) return p; let inv = p.inventory;
       if (w.fragments) { inv = inv.slice(); const i = inv.findIndex(x => x.templateId === 'ascension_fragment' && !x.serverOwned && !x.isLocked); if (i >= 0) inv[i] = {...inv[i], stackCount: (inv[i].stackCount || 1) + w.fragments}; else inv.push({id: 'quest_' + uuid4(), templateId: 'ascension_fragment', name: 'Осколок вознесения', type: 'material', rarity: 'rare', level: 1, upgradeLevel: 0, icon: '✦', stats: {}, sellPrice: 0, disassembleYield: {}, stackCount: w.fragments}); }
-      const n = {...p, inventory: inv, gold: (p.gold || 0) + (w.gold || 0), silver: (p.silver || 0) + (w.silver || 0), arenaTickets: (p.arenaTickets || 0) + (w.tickets || 0)};
+      const n = {...p, ...(receipt ? {rewardReceipts:[...(p.rewardReceipts || []).slice(-63),receipt]} : {}), inventory: inv, gold: (p.gold || 0) + (w.gold || 0), silver: (p.silver || 0) + (w.silver || 0), arenaTickets: (p.arenaTickets || 0) + (w.tickets || 0)};
       return w.exp && b.gainExp ? b.gainExp(n, w.exp).player : n; });
   }
   const rewardText = w => [w.gold && `${fmt(w.gold)} 🪙`, w.silver && `${fmt(w.silver)} 🥈`, w.exp && `${fmt(w.exp)} опыта`, w.fragments && `${w.fragments} ✦ осколок`, w.tickets && `${w.tickets} 🎟️ ${w.tickets === 1 ? 'билет' : w.tickets < 5 ? 'билета' : 'билетов'} арены`].filter(Boolean).join(' · ');
@@ -4950,7 +4969,7 @@
     pill.classList.toggle('has-gift', !!s.ready);
   }
   setInterval(() => { try { paintPathPill(); } catch {} }, 1000);
-  const goNav = t => () => { closePanel(); setTimeout(() => [...document.querySelectorAll('nav button, nav a')].find(b => (b.textContent || '').includes(t))?.click(), 200); };
+  const goNav = t => () => { closePanel(); const nav = window.__aeNav; const tab = {"Мир":"world","Охота":"hunter","Поселение":"settlement","Сумка":"inventory"}[t]; if (nav && t==="Герой") return nav.sheet(true); if (nav && tab) return nav.go(tab); setTimeout(() => [...document.querySelectorAll("nav button, nav a")].find(b => (b.textContent || "").includes(t))?.click(), 200); };
   const PATH_GO = {win: ['Охота', goNav('Охота')], stats: ['Герой', goNav('Герой')], gear: ['Сумка', goNav('Сумка')], town: ['Поселение', () => { const has = [...document.querySelectorAll('nav button, nav a')].some(b => (b.textContent || '').includes('Поселение')); if (has) return goNav('Поселение')(); goNav('Мир')(); setTimeout(() => toast('🏘️ В «Мире» отправьтесь в Поселение — дорога займёт немного времени.'), 700); }], daily: ['Награда', () => openDaily()], channel: ['Канал', () => openSub()], bot: ['Бот', () => { try { Telegram.WebApp.openTelegramLink('https://t.me/Aethelgardr_RPG_Bot?start=notify'); } catch { window.open('https://t.me/Aethelgardr_RPG_Bot?start=notify'); } setTimeout(() => openInbox('events'), 400); }], level5: ['Охота', goNav('Охота')]};
   async function claimPath(step) {
     let pend; try { pend = JSON.parse(localStorage.getItem(pathKey('pending')) || 'null'); } catch { pend = null; }
@@ -5496,8 +5515,8 @@
         h('div', {class: 'ae-sub'}, `Финал: ${seasonEnd(S)} (по времени вашего телефона).`),
         pbar(inStep, d.step, d.tier >= d.tiers ? `${fmt(d.pts)} очков · трек пройден` : `${fmt(d.pts)} очков · до ступени ${next}: ${fmt(next * d.step - d.pts)}`, 'is-mp'),
         h('div', {class: 'ae-sub'}, `Сегодня: ${fmt(d.dayPts)} / ${fmt(d.dailyCap)} очков${d.place ? ` · место в рейтинге: ${d.place}` : ''}`)),
-        h('div', {class: 'ae-card ae-season-warn'}, h('b', {}, '⚠️ В конце сезона герои начнут заново'),
-          h('p', {class: 'ae-sub'}, 'Сбросятся уровень, вещи, золото, сумка, соратники и питомцы. Останутся: друзья, Premium, аватары и все сезонные титулы. Кланы сохранят название, тег и состав, но их уровень, казна, крепость и земли обнулятся.')),
+        S.live ? h('div', {class: 'ae-card ae-season-warn'}, h('b', {}, '⚠️ В конце сезона герои начнут заново'),
+          h('p', {class: 'ae-sub'}, 'Сбросятся уровень, вещи, золото, сумка, соратники и питомцы. Останутся: друзья, Premium, аватары и все сезонные титулы. Кланы сохранят название, тег и состав, но их уровень, казна, крепость и земли обнулятся.')) : document.createDocumentFragment(),
         h('div', {class: 'ae-tabs'}, [['track', '🎁 Награды'], ['top', '🏅 Рейтинг'], ['how', '❓ Очки']].map(([k, l]) => h('button', {type: 'button', class: 'ae-tab' + (tab === k ? ' is-on' : ''), onclick: () => { tab = k; st.rerender(); }}, l))));
       if (tab === 'track') {
         if (d.titles.length) body.append(h('div', {class: 'ae-sub'}, 'Ваши титулы сезона: ', d.titles.map(t => `${t.icon} ${t.name}`).join(', ')));
@@ -6315,7 +6334,7 @@ ${(() => { const st = B()?.stats; return st ? `<div class="p-2.5 rounded-xl bg-[
     const BOON_RANK = ['fury', 'vigor', 'second', 'leech', 'eye', 'flask', 'focus', 'greed'];   // what auto-battle takes first
     const pickBoon = async id => { try { run = (await api('/api/horde/boon', 'POST', {id})).run; sfx.play('page'); } catch {} boonBusy = false; if (openPanelState === st) st.rerender(); };
     const claim = async () => {
-      try { const r = await api('/api/horde/claim', 'POST', {}); if (!r.alreadyClaimed) { applyReward(r.reward); B()?.sound?.playVictory?.(); toast('Добыча: ' + rewardText(r.reward)); }
+      try { const r = await api('/api/horde/claim', 'POST', {receiptHero:receiptHero()}); if (!r.alreadyClaimed) { creditClaim(r); B()?.sound?.playVictory?.(); toast('Добыча: ' + rewardText(r.reward)); }
         run = null; await load(); refreshQuestBadge(); }
       catch (e) { toast(cleanError(e)); }
     };
@@ -6361,7 +6380,7 @@ ${(() => { const st = B()?.stats; return st ? `<div class="p-2.5 rounded-xl bg-[
           series: {label: 'Орда', value: next ? `${run.kills} / ${next}` : `${run.kills} · все вехи`, sub: `Добыча: ${rewardText(run.loot) || '—'}`},
           actions: [{kind: 'attack', label: 'Атака', onClick: () => { if (!auto) act('attack'); }},
             {kind: 'skill', label: 'Навыки', disabled: auto, attr: {'aria-expanded': String(skillsOpen), 'aria-controls': 'combat-skills'}, onClick: () => { if (!auto) { skillsOpen = !skillsOpen; st.rerender(); } }},
-            {kind: 'defend', label: 'Защита (+12% MP)', disabled: auto, onClick: () => { if (!auto) act('defend'); }},
+            {kind: 'defend', label: 'Захист (+25% MP)', disabled: auto, onClick: () => { if (!auto) act('defend'); }},
             {kind: 'potion', label: `Зелье (${potCount(run.potions || 0)})`, onClick: () => { if (!auto) pickPotion({free: run.potions || 0, freeText: '+40% HP', onFree: () => act('potion'), use: async it => { try { const r = await api('/api/horde/act', 'POST', {action: 'item', item: it}); run = r.run; feel(r.events); if (openPanelState === st) st.rerender(); return true; } catch (e) { toast(cleanError(e)); return false; } }}); }}],
           secondary: [{auto: true, on: auto, label: auto ? '⏸ Автобой: вкл' : 'Автобой', onClick: () => { auto = !auto; st.rerender(); if (auto) autoLoop(); }},
             {label: 'Уйти с добычей', onClick: async () => { auto = false; try { run = (await api('/api/horde/leave', 'POST', {})).run; } catch (e) { toast(cleanError(e)); } st.rerender(); }}],
@@ -7226,4 +7245,5 @@ html[data-in-combat] .fantasy-shell-nav .game-nav-item+.game-nav-item::before{co
 @media (prefers-reduced-motion:reduce){.ae-story,.ae-story-card img{animation:none}.ae-confetti{display:none}}`;
   document.head.append(h('style', {id: 'ae-styles'}, css));
   window.__aethOpen = {sub: () => openSub(), board: () => openBoard(), path: () => openPath(), daily: () => openDaily(), chars: () => openChars(), stats: () => openAdminStats(), card: (id, n) => openPlayerCard(id, n), auction: t => openAuction(t || "all"), settings: () => openTgSettings(), ui: () => openUiScale(), coop: () => openCoop(), companions: () => openCompanions(), clanFort: () => openClanHQ("fort"), lands: () => openClanHQ("lands"), collection: () => openCollection(), wild: () => openClanHQ('wild'), promoAdmin: () => openPanel('🎟️ Промокоды', b => b.append(adminPromoBlock())), newsAdmin: () => openPanel('📰 Новости', b => b.append(adminNewsBlock())), mailAdmin: () => openPanel('✉️ Почта', b => b.append(adminMailBlock())), inbox: openInbox, merge: openMerge, friends: openFriends, coop: openCoop, wiki: openWiki, duel: openDuel, promo: openPromo, pulse: socialPulse, horde: () => openHorde(), profile: () => openProfile(), card: (id, name) => openPlayerCard(id, name), stats: () => openAdminStats(), quests: () => openSpecialQuests(), invite: () => openInvite(), clanHQ: t => openClanHQ(t), clanRaid: () => openClanRaid(), clanSearch: () => openClanSearch(), auction: t => openAuction(t), wallet: n => openMarketWallet(n), shareItem: it => openShareItem(it), clanDonate: () => openClanDonate(), clanDeposit: () => openClanDeposit(), gems: t => openGems(t), legend: () => makeLegendary(me()), gear: r => makeGear(me(), r)};
+  installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,placeBadge,toast,special:{cloud:openCloudPanel,season:openSeason,mentor:openMentor,paragon:openParagon}});
 })();

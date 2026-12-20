@@ -82,3 +82,12 @@ export function gemProcs(self, foe, kit) {
   }
   return out;
 }
+
+// Shared for co-op, duels, clan raids and horde. Report the effective gain.
+export function guardMana(actor, talents) {
+  const gain = Math.round(actor.maxMp * (0.25 + (talents?.blockMana || 0) / 100));
+  return Math.max(0, Math.min(actor.maxMp - actor.mp, gain));
+}
+export function fieldPotion(actor, revive = false) {
+  return Math.max(0, Math.min(actor.maxHp - actor.hp, Math.round(actor.maxHp * (revive ? 0.30 : 0.40))));
+}
