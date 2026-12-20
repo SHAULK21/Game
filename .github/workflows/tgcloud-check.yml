@@ -1,0 +1,44 @@
+name: Telegram Serverless — перевірка підключення
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      # No repository checkout or game code execution. Install before exposing the secret.
+      - name: Встановити Telegram Serverless CLI
+        run: npm install --prefix "$RUNNER_TEMP/cli" --no-save --ignore-scripts --no-audit --no-fund @tgcloud/cli@0.3.0
+
+      - name: Перевірити ревізію Aethelgard
+        shell: bash
+        env:
+          TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+          NO_COLOR: '1'
+        run: |
+          if [[ -z "$TGCLOUD_TOKEN" ]]; then
+            echo '::error::Додайте TGCLOUD_TOKEN у GitHub Actions Secrets.'
+            exit 1
+          fi
+          if [[ ! "$TGCLOUD_TOKEN" =~ ^app8958621621:[A-Za-z0-9_-]+$ ]]; then
+            echo '::error::Перевірте формат CLI-токена та ідентифікатор застосунку Aethelgard.'
+            exit 1
+          fi
+
+          # fetch reads the deployed snapshot into the temporary runner only.
+          cd "$(mktemp -d)"
+          if ! result=$("$RUNNER_TEMP/cli/node_modules/.bin/tgcloud" fetch 2>&1); then
+            echo '::error::Не вдалося отримати ревізію. Перевірте доступ CLI у BotFather і з’єднання з Telegram.'
+            exit 1
+          fi
+          if [[ "$result" =~ ([0-9]+)\ modules?\ \(revision\ ([0-9]+)\) ]]; then
+            printf 'Aethelgard · Ревізія %s · Модулів %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::error::CLI не повернув очікуваний номер ревізії.'
+            exit 1
+          fi
