@@ -4,12 +4,13 @@
 // POST /api/ae-save {baseRev, device, data, force} → {rev} | 409 {conflict, rev, savedAt, device, level, heroName}
 import {db} from 'sdk';
 import {executeHeroCommand} from './heroCommands.js';
+import {gatherKinds} from './gatherCommands.js';
 import {encodeDocument, decodeDocument} from './storageCodec.js';
 
 const MAX = 600 * 1024;
 const meta = r => r ? {rev: Number(r.rev) || 0, savedAt: r.saved_at, device: r.device, level: Number(r.level) || 1, heroName: r.hero_name || ''} : {rev: 0};
 
-export async function handleCloudSave(input, userId, isAdmin = false, resetVersion = null) {
+export async function handleCloudSave(input, userId, isAdmin = false, resetVersion = null, commandContext = {}) {
   const me = String(userId), method = String(input?.method || 'GET').toUpperCase(), path = String(input?.path || '');
   if (/^\/api\/ae-save\/audit/.test(path)) {  // admin: every hero in the cloud, with the kept previous version
     if (!isAdmin) return {status: 403, body: {error: 'Недостаточно прав.'}};
@@ -19,7 +20,7 @@ export async function handleCloudSave(input, userId, isAdmin = false, resetVersi
   const row = await db.get('SELECT rev, saved_at, device, level, hero_name, data FROM cloud_saves WHERE user_id=:u', {':u': me});
   const versionOf = r => { try { return Number(JSON.parse(decodeDocument(r.data)).resetVersion || 0); } catch { return -1; } };
   const stale = r => !!r && resetVersion !== null && versionOf(r) !== resetVersion;
-  if (path === '/api/ae-save/command') return runHeroCommand(input,me,row,resetVersion);
+  if (path === '/api/ae-save/command') return runHeroCommand(input,me,row,resetVersion,commandContext);
   if (method === 'GET' && /[?&]bak=1/.test(path)) {
     const b = await db.get('SELECT rev, saved_at, device, level, hero_name, data FROM cloud_saves WHERE user_id=:u', {':u': me + '#bak'});
     if (!b || stale(b)) return {status: 404, body: {error: 'Прошлой версии нет.'}};
@@ -89,35 +90,35 @@ export async function savedReceiptIds(userId,hero,ids) {
 
 // Per-hero CAS command lane. An operation is computed from the accepted server snapshot, never a client-supplied patch.
 // Receipts and resource changes commit in the same SQLite UPDATE. A retried command cannot spend twice.
-async function runHeroCommand(input,me,row,resetVersion) {
+async function runHeroCommand(input,me,row,resetVersion,commandContext) {
   const b=input.body||{}, op=b.operationId, command=b.command;
   const bad=(status,error,extra={})=>({status,body:{error,...extra}});
   if(String(input.method).toUpperCase()!=='POST'||typeof op!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(op)||
-     !command||!['alchemy','craft'].includes(command.kind)||typeof command.recipeId!=='string'||command.recipeId.length>100||
+     !command||!['alchemy','craft',...gatherKinds].includes(command.kind)||typeof command.recipeId!=='string'||command.recipeId.length>100||
      typeof b.hero!=='string'||!Number.isSafeInteger(b.baseRev)||!Number.isSafeInteger(b.resetVersion))return bad(400,'Некоректна команда.');
   if(!row)return bad(409,'Спочатку синхронізуй героя.',{conflict:true,rev:0});
   let save;try{save=JSON.parse(decodeDocument(row.data))}catch{return bad(409,'Не вдалося прочитати збереження.')}
   if(String(save.player?.userId)!==me||String(save.player?.id)!==b.hero||Number(save.resetVersion||0)!==b.resetVersion||
      (resetVersion!==null&&resetVersion!==b.resetVersion))return bad(409,'Герой змінився. Онови гру.',{conflict:true,resetRequired:resetVersion!==null&&resetVersion!==b.resetVersion,...meta(row)});
   const receipt=Array.isArray(save.engineReceipts)?save.engineReceipts.find(x=>x.id===op):null;
-  const fingerprint=command.kind+':'+command.recipeId;
+  const fingerprint=command.kind+':'+command.recipeId+(command.kind==='upgrade'&&command.protected===true?':protected':'');
   if(receipt){
     if(receipt.fingerprint!==fingerprint)return bad(409,'Команда вже використана для іншої дії.');
-    return {status:200,body:{...meta(row),data:JSON.stringify(save),message:receipt.message,replayed:true,commandRev:receipt.rev}};
+    return {status:200,body:{...meta(row),data:JSON.stringify(save),message:receipt.message,details:receipt.details,replayed:true,commandRev:receipt.rev}};
   }
   if(Number(row.rev)!==b.baseRev)return bad(409,'Збереження змінилося на іншому пристрої.',{conflict:true,...meta(row)});
-  const result=executeHeroCommand(save,command);
+  const result=executeHeroCommand(save,command,commandContext);
   if(!result.success)return bad(422,result.message);
   const rev=Number(row.rev)+1,now=new Date().toISOString(),device=String(b.device||row.device||'').slice(0,40);
-  save.player=result.player;save.engineReceipts=[...(save.engineReceipts||[]).slice(-63),{id:op,fingerprint,message:result.message,rev}];
+  save.player=result.player;Object.assign(save,result.savePatch||{});save.engineReceipts=[...(save.engineReceipts||[]).slice(-63),{id:op,fingerprint,message:result.message,details:result.details,rev}];
   const data=JSON.stringify(save);
   if(data.length>MAX)return bad(422,'Збереження переповнене. Звільни місце в сумці.');
   const write=await db.run('UPDATE cloud_saves SET rev=rev+1, saved_at=:t, device=:d, data=:x WHERE user_id=:u AND rev=:cur RETURNING rev',{':t':now,':d':device,':x':encodeDocument(data),':u':me,':cur':b.baseRev});
   if(write.rowsAffected!==1){const current=await db.get('SELECT rev,saved_at,device,level,hero_name,data FROM cloud_saves WHERE user_id=:u',{':u':me});if(current&&Number(current.rev)>b.baseRev){
     let latest;try{latest=JSON.parse(decodeDocument(current.data))}catch{}
     const got=latest?.engineReceipts?.find(x=>x.id===op);
-    if(got&&got.fingerprint===fingerprint&&String(latest.player?.id)===b.hero&&Number(latest.resetVersion||0)===b.resetVersion)return {status:200,body:{...meta(current),data:JSON.stringify(latest),message:got.message,replayed:true,commandRev:got.rev}};
+    if(got&&got.fingerprint===fingerprint&&String(latest.player?.id)===b.hero&&Number(latest.resetVersion||0)===b.resetVersion)return {status:200,body:{...meta(current),data:JSON.stringify(latest),message:got.message,details:got.details,replayed:true,commandRev:got.rev}};
     return bad(409,'Збереження змінилося.',{conflict:true,...meta(current)});
   }return bad(409,'Збереження змінилося.',{conflict:true});}
-  return {status:200,body:{rev,savedAt:now,device,data,patch:result.patch,message:result.message,commandRev:rev}};
+  return {status:200,body:{rev,savedAt:now,device,data,patch:result.patch,message:result.message,details:result.details,commandRev:rev}};
 }

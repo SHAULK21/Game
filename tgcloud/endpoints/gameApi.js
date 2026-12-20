@@ -54,13 +54,15 @@ async function handle(input, ctx) {
   }
   if (String(input?.path || '').startsWith('/api/ae-save')) { try {
     // A deleted alt retains its account slot, but must not revive a prior generation.
-    let resetVersion = null;
+    let resetVersion = null, commandContext = {};
     if (slot || input.path === '/api/ae-save/command') {
       const {state} = await nativeTransactions.read(PRODUCTION_DOCUMENT);
       const denied = slotDenied(state, tgUser.id, slot, at); if (denied) return denied;
-      resetVersion = Number((state.tables.players || []).find(p => String(p.telegram_id) === String(user.id))?.reset_version || 0);
+      syncAccount(state,user.id);
+      const player=(state.tables.players || []).find(p => String(p.telegram_id) === String(user.id));
+      resetVersion=Number(player?.reset_version||0);commandContext={now:at,premium:Date.parse(player?.premium_until||'')>at};
     }
-    return await handleCloudSave(input, user.id, user.id === ADMIN_TELEGRAM_ID, resetVersion);
+    return await handleCloudSave(input, user.id, user.id === ADMIN_TELEGRAM_ID, resetVersion, commandContext);
   } catch (error) { console.error('cloud save failed', error?.code || error?.name); return {status: 500, body: {error: 'Облачное сохранение недоступно.'}}; } }
   if (input?.path === '/api/ae-receipts' && input.body?.ack?.length) {
     try { input = {...input, body:{...input.body,ack:await savedReceiptIds(user.id,input.body.receiptHero,input.body.ack)}}; }

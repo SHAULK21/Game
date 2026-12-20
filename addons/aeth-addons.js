@@ -2022,26 +2022,40 @@ import {installJourney} from "./journey-v5.js";
   }
   // Apply only fields changed by this command. The busy gate prevents additional gameplay actions while it is pending.
   function applyHeroCommand(before,after){
-    const old=before.player,next=after.player;
-    B()?.setPlayer(cur=>{
+    const old=before.player,next=after.player, bridge=B();
+    bridge?.setPlayer(cur=>{
       if(!cur||cur.id!==next.id)return cur;
-      const beforeItems=new Map(old.inventory.map(x=>[x.id,x])),afterItems=new Map(next.inventory.map(x=>[x.id,x]));
+      const prior=new Map(old.inventory.map(x=>[x.id,x])),fresh=new Map(next.inventory.map(x=>[x.id,x]));
       let inventory=cur.inventory.flatMap(i=>{
-        const prior=beforeItems.get(i.id),fresh=afterItems.get(i.id);if(!prior)return [i];
-        const delta=(fresh?.stackCount??(fresh?1:0))-(prior.stackCount??1);
-        if(!delta)return [i];const count=(i.stackCount??1)+delta;
-        return count>0?[{...i,stackCount:count}]:[];
+        const a=prior.get(i.id),b=fresh.get(i.id);if(!a)return [i];if(!b)return [];
+        if(JSON.stringify(a)===JSON.stringify(b))return [i];
+        const delta=(b.stackCount??1)-(a.stackCount??1),count=(i.stackCount??1)+delta;
+        return count>0?[{...i,...b,...(b.stackCount!==undefined||delta?{stackCount:count}:{})}]:[];
       });
-      for(const i of next.inventory)if(!beforeItems.has(i.id)&&!inventory.some(x=>x.id===i.id))inventory.push(i);
-      let out={...cur,inventory};
-      for(const k of ['silver','smithingXp','alchemyEnergy','alchemyExp']){
+      for(const i of next.inventory)if(!prior.has(i.id)&&!inventory.some(x=>x.id===i.id))inventory.push(i);
+      const equipped={...cur.equipped};
+      for(const k of new Set([...Object.keys(old.equipped||{}),...Object.keys(next.equipped||{})])){
+        if(JSON.stringify(old.equipped?.[k])===JSON.stringify(next.equipped?.[k]))continue;
+        if(next.equipped?.[k])equipped[k]=next.equipped[k];else delete equipped[k];
+      }
+      let out={...cur,inventory,equipped};
+      for(const k of ['gold','silver','energy','stamina','smithingXp','miningExp','alchemyEnergy','alchemyExp']){
         if(next[k]!==old[k])out[k]=Math.max(0,(cur[k]||0)+(next[k]||0)-(old[k]||0));
       }
-      if(next.alchemyLevel!==old.alchemyLevel)out.alchemyLevel=Math.max(cur.alchemyLevel||1,next.alchemyLevel);
-      const made=(next.statsSummary?.potionsCrafted||0)-(old.statsSummary?.potionsCrafted||0);
-      if(made)out.statsSummary={...cur.statsSummary,potionsCrafted:(cur.statsSummary?.potionsCrafted||0)+made};
+      for(const k of ['alchemyLevel','miningLevel'])if(next[k]!==old[k])out[k]=Math.max(cur[k]||1,next[k]);
+      if(JSON.stringify(old.miningExpedition)!==JSON.stringify(next.miningExpedition))out.miningExpedition=next.miningExpedition||undefined;
+      for(const k of ['potionsCrafted','oresMined','itemsUpgraded','maxUpgradeReached']){
+        if(next.statsSummary?.[k]===old.statsSummary?.[k])continue;
+        out.statsSummary={...out.statsSummary,[k]:k==='maxUpgradeReached'?Math.max(cur.statsSummary?.[k]||0,next.statsSummary?.[k]||0):(cur.statsSummary?.[k]||0)+(next.statsSummary?.[k]||0)-(old.statsSummary?.[k]||0)};
+      }
       return out;
     });
+    function mergeCounters(items,prev,fresh,key,max){
+      const a=new Map((prev||[]).map(x=>[x.id,x])),b=new Map((fresh||[]).map(x=>[x.id,x]));
+      return items.map(x=>{const old=a.get(x.id),next=b.get(x.id);if(!old||!next||next[key]===old[key])return x;const value=Math.min(x[max],(x[key]||0)+(next[key]||0)-(old[key]||0));return {...x,[key]:value,completed:value>=x[max]}});
+    }
+    if(JSON.stringify(before.quests)!==JSON.stringify(after.quests))bridge?.setQuests?.(q=>mergeCounters(q,before.quests,after.quests,'currentCount','targetCount'));
+    if(JSON.stringify(before.achievements)!==JSON.stringify(after.achievements))bridge?.setAchievements?.(q=>mergeCounters(q,before.achievements,after.achievements,'progress','maxProgress'));
   }
   // Use the exact same operationId on retries. On a restart, install the accepted snapshot before releasing controls.
   async function resumeHeroCommand(p,recovering=false,existingLock=false){
@@ -2050,7 +2064,7 @@ import {installJourney} from "./journey-v5.js";
     if(p.hero!==hero){forgetHeroCommand();cloudReady=true;return commandFail('Герой змінився.')}
     cloudBusy=true;cloudReady=false;
     const release=existingLock?()=>{}:B()?.busy?.()||(()=>{});
-    const overlay=cloudOverlay('Зберігаємо результат ремесла…');
+    const overlay=cloudOverlay('Зберігаємо результат дії…');
     try{
       const {before:_before,...request}=p;let timeout;const r=await Promise.race([cloudApi('/api/ae-save/command','POST',request),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),15000)})]).finally(()=>clearTimeout(timeout));
       if(key!==heroCommandKey()||String(me()?.id)!==hero)return commandFail('Герой змінився.');
@@ -2062,32 +2076,32 @@ import {installJourney} from "./journey-v5.js";
         localStorage.setItem(SAVE_KEY(),r.data);
         localStorage.setItem(cKey('rev'),String(r.rev));localStorage.setItem(cKey('sig'),progressSig(r.data));
         forgetHeroCommand();sessionStorage.setItem('aeth_cloud_expect',String(r.rev));location.reload();
-        return {success:true,message:r.message};
+        return {success:r.details?.outcome!==false,message:r.message,...r.details};
       }
       applyHeroCommand(before,after);
       localStorage.setItem(SAVE_KEY(),r.data);forgetHeroCommand();
       cloudReady=true;markSynced(r.rev,r.data);overlay.remove();
       setTimeout(()=>{try{B()?.flushProgress?.()}catch{}},150);
-      return {success:true,message:r.message};
+      return {success:r.details?.outcome!==false,message:r.message,...r.details};
     }catch(e){
       if(e.status===422||e.status===400){forgetHeroCommand();cloudReady=true;overlay.remove();return commandFail(e.message)}
       if(e.status===409){forgetHeroCommand();overlay.remove();cloudReady=true;setTimeout(cloudInit,100);return commandFail(e.message)}
       commandRetry(p,overlay);return commandFail('Результат ще невідомий. Повтори команду.');
     }finally{release();cloudBusy=false;}
   }
-  window.__aethHeroCommand=async(kind,recipeId)=>{
-    if(!cloudReady||cloudBusy||!B()?.canAct?.()||me()?.worldPlace!=='settlement')return commandFail('Дочекайся синхронізації та повернися в поселення.');
+  window.__aethHeroCommand=async(kind,recipeId,options={})=>{
+    if(!cloudReady||cloudBusy||!B()?.canAct?.()||(!['equip','unequip','lock','sell','disassemble'].includes(kind)&&me()?.worldPlace!=='settlement'))return commandFail('Дочекайся синхронізації та повернися в поселення.');
     if(readHeroCommand())return resumeHeroCommand(readHeroCommand(),true);
-    cloudBusy=true;cloudReady=false;const release=B()?.busy?.()||(()=>{});const overlay=cloudOverlay('Синхронізуємо матеріали…');
+    cloudBusy=true;cloudReady=false;const release=B()?.busy?.()||(()=>{});const overlay=cloudOverlay('Синхронізуємо героя…');
     try{
       B()?.flushProgress?.();const raw=localStorage.getItem(SAVE_KEY()),save=JSON.parse(raw);
       if(!save?.player||String(save.player.id)!==String(me()?.id))throw Error('Герой ще завантажується.');
       let rev=Number(localStorage.getItem(cKey('rev')))||0;
-      if(!rev||progressSig(raw)!==localStorage.getItem(cKey('sig'))){
+      {
         const r=await cloudApi('/api/ae-save','POST',{baseRev:rev,device:deviceId,data:raw,...(cloudForce?{force:true}:{})});
         rev=r.rev;cloudForce=false;localStorage.setItem(cKey('rev'),String(rev));localStorage.setItem(cKey('sig'),progressSig(raw));
       }
-      const p={operationId:crypto.randomUUID(),baseRev:rev,resetVersion:Number(save.resetVersion||0),hero:String(save.player.id),device:deviceId,command:{kind,recipeId},before:raw};
+      const p={operationId:crypto.randomUUID(),baseRev:rev,resetVersion:Number(save.resetVersion||0),hero:String(save.player.id),device:deviceId,command:{kind,recipeId,...(kind==='upgrade'?{protected:options.protected===true}:{})},before:raw};
       // Do not send the client snapshot back as part of the command; it is retained locally only for reconciliation.
       saveHeroCommand(p);overlay.remove();
       return await resumeHeroCommand(p,false,true);

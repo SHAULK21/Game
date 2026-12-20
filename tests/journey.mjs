@@ -114,7 +114,7 @@ const {readFileSync,readdirSync}=await import('node:fs');
 const dist=new URL('../dist/',import.meta.url);
 const html=readFileSync(new URL('index.html',dist),'utf8');
 const imports=JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports;
-assert.ok(Object.values(imports).includes('/assets/aeth-shell-v4.js'));
+assert.ok(Object.values(imports).includes('/assets/aeth-shell-v5.js'));
 for(const path of Object.values(imports)){
   const src=readFileSync(new URL(path.slice(1),dist),'utf8');
   assert.doesNotMatch(src,/BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF/);
@@ -151,3 +151,30 @@ for(const [kind,list] of [['alchemy',liveCatalog.alchemy],['craft',liveCatalog.c
  assert.ok(res.success,r.id+': '+res.message);
 }
 console.log('Server command CAS, replay, protection, ownership and full recipe catalog OK',liveCatalog.alchemy.length,liveCatalog.crafting.length);
+const {veins,bands}=await import('../tgcloud/lib/gatherCatalog.js');
+const gatherBase={resetVersion:0,player:{...recipeSave.player,level:100,miningLevel:100,miningExp:10000,stamina:100,energy:100,gold:100000,silver:100000,inventory:[],equipped:{},attributes:{luck:10},statsSummary:{oresMined:0},maxInventorySlots:60},quests:[{id:'mine-q',category:'mining',targetCount:20,currentCount:0}],achievements:[{id:'ach_4',maxProgress:50,progress:0}]};
+const g=(save,kind,recipeId,opts={})=>executeHeroCommand(save,{kind,recipeId,...(opts.protected?{protected:true}:{})},{random:()=>.5,id:()=>crypto.randomUUID(),now:1000000,...opts});
+for(const v of veins){
+ const r=g(gatherBase,'mine',v.id);assert.ok(r.success,v.id);assert.equal(r.player.stamina,100-v.staminaCost);assert.ok(r.details.yieldCount>=v.baseYieldMin);assert.equal(r.savePatch.quests[0].currentCount,r.details.yieldCount);assert.equal(r.savePatch.achievements[0].progress,r.details.yieldCount);
+}
+assert.equal(g({...gatherBase,player:{...gatherBase.player,stamina:0}},'mine','ore_coal').success,false);
+assert.equal(g(gatherBase,'mine','unknown').success,false);
+const start=g(gatherBase,'expedition-start','3');assert.ok(start.success);assert.equal(g({...gatherBase,player:start.player},'expedition-claim','active').success,false);
+assert.equal(g(gatherBase,'expedition-start','3',{premium:true}).success,false);
+const claim= g({...gatherBase,player:start.player},'expedition-claim','active',{now:start.player.miningExpedition.endsAt});assert.ok(claim.success);assert.equal(claim.player.miningExpedition,null);assert.ok(claim.player.inventory.length);assert.equal(g({...gatherBase,player:claim.player},'expedition-claim','active').success,false);
+const purchase=g(gatherBase,'buy-pickaxe','pickaxe_common');assert.ok(purchase.success);assert.equal(purchase.player.gold,99750);
+const tool=purchase.player.inventory[0],eq=g({...gatherBase,player:purchase.player},'equip',tool.id);assert.ok(eq.success);assert.equal(eq.player.equipped.pickaxe.id,tool.id);assert.equal(eq.player.inventory.length,0);
+const uneq=g({...gatherBase,player:eq.player},'unequip',tool.id);assert.ok(uneq.success);assert.equal(uneq.player.inventory[0].id,tool.id);
+const sword={id:'weapon-1',name:'Sword',type:'weapon',level:1,upgradeLevel:0,sellPrice:100,disassembleYield:{silver:20},stats:{attack:10}};
+const eqSave={...gatherBase,player:{...gatherBase.player,inventory:[sword]}};
+const up=g(eqSave,'upgrade',sword.id);assert.ok(up.success);assert.equal(up.player.inventory[0].upgradeLevel,1);assert.equal(up.player.gold,99940);assert.equal(up.player.silver,99960);
+const locked=g(eqSave,'lock',sword.id);assert.equal(g({...eqSave,player:locked.player},'sell',sword.id).success,false);
+assert.equal(g(eqSave,'sell',sword.id).player.gold,100100);assert.equal(g(eqSave,'disassemble',sword.id).player.silver,100020);
+const higher={...sword,upgradeLevel:5},band=bands[0],highSave={...gatherBase,player:{...gatherBase.player,inventory:[higher,{id:'ore',name:band.ore,stackCount:4},{id:'trophy',name:band.weaponMaterial,stackCount:1}]}};
+const failed=g(highSave,'upgrade',higher.id,{random:()=>.99,protected:true});assert.ok(failed.success);assert.equal(failed.details.outcome,false);assert.equal(failed.player.inventory[0].upgradeLevel,5);assert.ok(failed.player.gold<highSave.player.gold);
+assert.equal(g({...highSave,player:{...highSave.player,inventory:[higher,{id:'ore',name:band.ore,stackCount:4,isLocked:true},{id:'trophy',name:band.weaponMaterial,stackCount:1}]}},'upgrade',higher.id).success,false);
+const mineSave={...gatherBase,player:{...gatherBase.player,userId:'703',id:'mine-703'}};
+assert.equal((await handleCloudSave({path:'/api/ae-save',method:'POST',body:{data:JSON.stringify(mineSave),baseRev:0,device:'test'}},'703',false,0)).status,200);
+const mineOp={path:'/api/ae-save/command',method:'POST',body:{operationId:crypto.randomUUID(),baseRev:1,hero:'mine-703',resetVersion:0,command:{kind:'mine',recipeId:'ore_coal'}}};
+const miningPair=await Promise.all([handleCloudSave(mineOp,'703',false,0),handleCloudSave(mineOp,'703',false,0)]);assert.ok(miningPair.every(r=>r.status===200));assert.ok(miningPair.some(r=>r.body.replayed));assert.equal(miningPair[0].body.details.yieldCount,miningPair[1].body.details.yieldCount);assert.equal(JSON.parse(miningPair[0].body.data).player.stamina,97);
+console.log('All 11 veins, expedition, equipment, disposal and forge with paid failure and replay OK');
