@@ -88,5 +88,6 @@ export async function deleteHero(world, tg, current, body, adminNative) {
   const r = await adminNative({path: `/api/admin/players/${id}/reset`, method: 'POST', body: {operationId: crypto.randomUUID(), expectedVersion: Number(p.reset_version) || 0, confirmTargetId: id}});
   if (!r || r.status >= 400) return fail(r?.body?.error || 'Не удалось удалить героя. Попробуйте ещё раз.');
   purgeHero(world, id);
+  if (world.tables.reward_receipts) world.tables.reward_receipts = world.tables.reward_receipts.filter(r => r.owner !== String(id));
   return ok({deleted: slot, name});
 }

@@ -1,4 +1,4 @@
-import {installJourney} from "./journey-v1.js";
+import {installJourney} from "./journey-v2.js";
 // Aethelgard add-ons: item merging, friends & private messages, co-op dungeons, wiki,
 // story scenes for first visits, extra UI/combat sounds. Plain DOM, no build step.
 // Talks to the game through window.__aethBridge (set by the game provider on every render).
@@ -1942,7 +1942,7 @@ import {installJourney} from "./journey-v1.js";
   const deviceId = (() => { let d = localStorage.getItem('aeth_device_id'); if (!d) { d = (window.AethApk ? 'apk-' : 'tg-') + Math.random().toString(36).slice(2, 10); localStorage.setItem('aeth_device_id', d); } return d; })();
   // what counts as progress (not energy ticks or timestamps)
   const progressSig = raw => { try { const s = JSON.parse(raw), pl = s.player || {}; let h = 0;
-    const t = JSON.stringify([pl.id, pl.rewardReceipts, pl.paragonExp, pl.paragonLevel, pl.regionalRewardsClaimed, pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, pl.inventory, pl.equipped, pl.statsSummary, pl.ascension, pl.attributes, pl.statPoints, pl.talents, pl.talentPoints, pl.regionProgress, pl.adventureJournal, pl.aeUniques, pl.paragon, pl.fishing, pl.miningExpedition, pl.worldPlace, pl.currentRegionId, s.quests]);
+    const t = JSON.stringify([s.resetVersion, s.achievements, s.activeDungeonRun, pl.skills, pl.miningLevel, pl.miningExp, pl.alchemyLevel, pl.alchemyExp, pl.unlockedHiddenSkills, pl.unlockedRegionIds, pl.activePet, pl.craftedPetIds, pl.maxInventorySlots, pl.arenaRating, pl.arenaTickets, pl.id, pl.rewardReceipts, pl.paragonExp, pl.paragonLevel, pl.regionalRewardsClaimed, pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, pl.inventory, pl.equipped, pl.statsSummary, pl.ascension, pl.attributes, pl.statPoints, pl.talents, pl.talentPoints, pl.regionProgress, pl.adventureJournal, pl.aeUniques, pl.paragon, pl.fishing, pl.miningExpedition, pl.worldPlace, pl.currentRegionId, s.quests]);
     for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); } catch { return ''; } };
   const heroOf = raw => { try { const pl = JSON.parse(raw).player || {}; return {name: pl.name || 'Герой', level: pl.level || 1, cls: CLASS_NAME?.[pl.classId] || pl.classId || ''}; } catch { return {name: 'Герой', level: 1}; } };
   let cloudReady = false, cloudBusy = false, cloudForce = false;  // cloudForce: the next push may lower the level (admin-set level)
@@ -1978,6 +1978,16 @@ import {installJourney} from "./journey-v1.js";
     let m; try { m = await cloudApi('/api/ae-save'); } catch { return setTimeout(cloudInit, 20000); }
     const raw = localStorage.getItem(SAVE_KEY()), localRev = Number(localStorage.getItem(cKey('rev'))) || 0, expect = Number(sessionStorage.getItem('aeth_cloud_expect')) || 0;
     if (expect) { sessionStorage.removeItem('aeth_cloud_expect'); if (m.rev === expect && raw && progressSig(raw) !== localStorage.getItem(cKey('sig'))) { const full = await cloudApi('/api/ae-save?full=1'); if (full?.data) { localStorage.setItem(SAVE_KEY(), full.data); markSynced(full.rev, full.data); return location.reload(); } } }
+    if (m.resetRequired) {
+      localStorage.setItem('aethelgard_reset_version_' + tgUid(), String(m.resetVersion));
+      if (raw && Number(JSON.parse(raw).resetVersion || 0) !== Number(m.resetVersion)) {
+        localStorage.removeItem(SAVE_KEY()); sessionStorage.removeItem('aeth_cloud_expect');
+        localStorage.setItem('aethelgard_reset_version_' + tgUid(), String(m.resetVersion));
+        return location.reload();
+      }
+      localStorage.setItem(cKey('rev'),String(m.rev)); localStorage.removeItem(cKey('sig'));
+      cloudReady = true; return cloudPush();
+    }
     const hasHero = !!(raw && heroOf(raw) && JSON.parse(raw)?.player);
     if (!m.rev) { cloudReady = true; return cloudPush(); }                    // first device: upload
     const dirty = hasHero && progressSig(raw) !== localStorage.getItem(cKey('sig'));
@@ -1992,7 +2002,7 @@ import {installJourney} from "./journey-v1.js";
     const sig = progressSig(raw); if (sig && sig === localStorage.getItem(cKey('sig'))) return;
     cloudBusy = true;
     try { const force = cloudForce; const r = await cloudApi('/api/ae-save', 'POST', {baseRev: Number(localStorage.getItem(cKey('rev'))) || 0, device: deviceId, data: raw, ...(force ? {force: true} : {})}); markSynced(r.rev, raw); if (force) cloudForce = false; }
-    catch (e) { if (/409|другого|conflict/i.test(String(e?.message || e)) || e?.status === 409) { try { const m = await cloudApi('/api/ae-save'); cloudChoose(m, raw); } catch {} } }
+    catch (e) { if (/409|другого|conflict/i.test(String(e?.message || e)) || e?.status === 409) { try { const m = await cloudApi('/api/ae-save'); if (m.resetRequired) { cloudReady = false; return cloudInit(); } cloudChoose(m, raw); } catch {} } }
     finally { cloudBusy = false; }
   }
   // Menu → «Перенос героя»: see both heroes and move one by hand, in either direction
@@ -2029,6 +2039,7 @@ import {installJourney} from "./journey-v1.js";
   document.addEventListener('visibilitychange', () => { if (document.hidden) cloudPush(); });
   // another device saved while this one sits idle: pick it up when the game comes back to the screen
   document.addEventListener('visibilitychange', async () => { if (document.hidden || !cloudReady || !tgUid()) return; try { const m = await cloudApi('/api/ae-save'); const raw = localStorage.getItem(SAVE_KEY()), localRev = Number(localStorage.getItem(cKey('rev'))) || 0;
+    if (m.resetRequired) return cloudInit();
     if (m.rev > localRev && m.device !== deviceId) { if (raw && (progressSig(raw) !== localStorage.getItem(cKey('sig')) || cloudWeaker(m, raw))) cloudChoose(m, raw); else cloudRestore(m); } } catch {} });
   // ---------- Premium: days left (header chip, profile line) ----------
   let premUntil = 0, premAt = 0;
@@ -7245,5 +7256,5 @@ html[data-in-combat] .fantasy-shell-nav .game-nav-item+.game-nav-item::before{co
 @media (prefers-reduced-motion:reduce){.ae-story,.ae-story-card img{animation:none}.ae-confetti{display:none}}`;
   document.head.append(h('style', {id: 'ae-styles'}, css));
   window.__aethOpen = {sub: () => openSub(), board: () => openBoard(), path: () => openPath(), daily: () => openDaily(), chars: () => openChars(), stats: () => openAdminStats(), card: (id, n) => openPlayerCard(id, n), auction: t => openAuction(t || "all"), settings: () => openTgSettings(), ui: () => openUiScale(), coop: () => openCoop(), companions: () => openCompanions(), clanFort: () => openClanHQ("fort"), lands: () => openClanHQ("lands"), collection: () => openCollection(), wild: () => openClanHQ('wild'), promoAdmin: () => openPanel('🎟️ Промокоды', b => b.append(adminPromoBlock())), newsAdmin: () => openPanel('📰 Новости', b => b.append(adminNewsBlock())), mailAdmin: () => openPanel('✉️ Почта', b => b.append(adminMailBlock())), inbox: openInbox, merge: openMerge, friends: openFriends, coop: openCoop, wiki: openWiki, duel: openDuel, promo: openPromo, pulse: socialPulse, horde: () => openHorde(), profile: () => openProfile(), card: (id, name) => openPlayerCard(id, name), stats: () => openAdminStats(), quests: () => openSpecialQuests(), invite: () => openInvite(), clanHQ: t => openClanHQ(t), clanRaid: () => openClanRaid(), clanSearch: () => openClanSearch(), auction: t => openAuction(t), wallet: n => openMarketWallet(n), shareItem: it => openShareItem(it), clanDonate: () => openClanDonate(), clanDeposit: () => openClanDeposit(), gems: t => openGems(t), legend: () => makeLegendary(me()), gear: r => makeGear(me(), r)};
-  installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,placeBadge,toast,special:{cloud:openCloudPanel,season:openSeason,mentor:openMentor,paragon:openParagon}});
+  installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,placeBadge,toast,special:{news:openNews,cloud:openCloudPanel,season:openSeason,mentor:openMentor,paragon:openParagon}});
 })();

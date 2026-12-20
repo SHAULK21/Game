@@ -21,3 +21,9 @@ html[data-interface=modern] :is(.aj-dock,.aj-panel) {--aj-ink:#f0f5ff;--aj-gold:
 .aj-panel p {line-height:1.5}
 .aj-action:active,.aj-dock button:active {filter:brightness(1.35)}
 @media (prefers-reduced-motion:reduce){html .ae-backdrop:has(.aj-panel),html .ae-panel.aj-panel{animation:none!important}}
+.aj-recipe {border:1px solid var(--aj-edge);background:var(--aj-fill);padding:12px;border-radius:12px;display:grid;gap:6px}
+.aj-recipe p {margin:0;font-size:13px}
+.aj-recipe small {color:var(--aj-gold)}
+.aj-recipe .aj-enough {color:#91d6af;font-size:13px}
+.aj-recipe .aj-missing {color:#f1c185;font-size:13px}
+.aj-recipe .aj-action {margin-top:6px}

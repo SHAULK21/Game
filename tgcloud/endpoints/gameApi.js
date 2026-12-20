@@ -4,7 +4,7 @@ import {handleProgressRequest, validateNativeWorld, compactGameReply, ADMIN_TELE
 import {pruneWorld, clampProfileSync, syncCanonicalProfile} from '../lib/maintenance.js';
 import {drainDeliveries, sendPremiumWelcome} from '../lib/deliveryWorker.js';
 import {handleSocialRequest} from '../lib/social.js';
-import {handleCloudSave} from '../lib/cloudSave.js';
+import {handleCloudSave,savedReceiptIds} from '../lib/cloudSave.js';
 import {seasonHook} from '../lib/season.js';
 import {charId, slotDenied, syncAccount, handleChars, realOf, deleteHero} from '../lib/alts.js';
 
@@ -51,7 +51,20 @@ async function handle(input, ctx) {
     catch (error) { console.error('sub check failed', error?.description || error?.code); }
     input = {...input, __subscribed: member};
   }
-  if (String(input?.path || '').startsWith('/api/ae-save')) { try { return await handleCloudSave(input, user.id, user.id === ADMIN_TELEGRAM_ID); } catch (error) { console.error('cloud save failed', error?.code || error?.name); return {status: 500, body: {error: 'Облачное сохранение недоступно.'}}; } }
+  if (String(input?.path || '').startsWith('/api/ae-save')) { try {
+    // A deleted alt retains its account slot, but must not revive a prior generation.
+    let resetVersion = null;
+    if (slot) {
+      const {state} = await nativeTransactions.read(PRODUCTION_DOCUMENT);
+      const denied = slotDenied(state, tgUser.id, slot, at); if (denied) return denied;
+      resetVersion = Number((state.tables.players || []).find(p => String(p.telegram_id) === String(user.id))?.reset_version || 0);
+    }
+    return await handleCloudSave(input, user.id, user.id === ADMIN_TELEGRAM_ID, resetVersion);
+  } catch (error) { console.error('cloud save failed', error?.code || error?.name); return {status: 500, body: {error: 'Облачное сохранение недоступно.'}}; } }
+  if (input?.path === '/api/ae-receipts' && input.body?.ack?.length) {
+    try { input = {...input, body:{...input.body,ack:await savedReceiptIds(user.id,input.body.receiptHero,input.body.ack)}}; }
+    catch { return {status:503,body:{error:'Не вдалося перевірити збереження. Спробуй ще раз.'}}; }
+  }
   try {
     const reply = await nativeTransactions.update(PRODUCTION_DOCUMENT, async world => {
       // how old a Telegram login the platform still accepts (the Android app reuses one login for a long time)

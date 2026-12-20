@@ -1,3 +1,4 @@
+import {preparation,equipmentOverview,priorities} from "./progression-v2.js";
 // The journal derives all counters from the existing save and never grants loot.
 export const chapters = [
   ['reg_plains',1,'Зелені рівнини','За порожнім возом тягнеться слід вовків. На зламаній осі вирізано знак королівської варти.'],
@@ -42,6 +43,7 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
     closePanel();
     if (id==='return') return B().returnToSettlement();
     if (id==='sheet') return nav.sheet(true);
+    if (id==='prepare') return show(5);
     const section = {jobs:'quests',achievements:'achievements',preferences:'settings'}[id];
     if (section) {
       try { sessionStorage.setItem('aethelgard_ui_target_journal_'+p.userId,section); } catch {}
@@ -57,7 +59,7 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
     onclick:()=>move(id)}, h('b',{},title), sub && h('small',{},sub));
   function show(index) {
     if (isBusy(me())) return;
-    openPanel(tabs[index], body=>{
+    openPanel(tabs[index] || 'Підготовка до походу', body=>{
       const p=me(), home=p.worldPlace==='settlement', rows=trail(p);
       const current=rows.find(r=>r.id===p.currentRegionId&&!r.done&&!r.need);
       const next=current || rows.find(r=>!r.done);
@@ -74,6 +76,8 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
           h('strong',{},next?r.title:'Дев’ять веж знову сяють'),h('span',{},next?r.goal:'Випробуй загін у підземеллі')));
       }
       if (index===0) {
+        const plan=priorities(p,B()?.quests||[]);
+        if(plan.length){heading('Перед походом');group(...plan.slice(0,4).map(x=>button(x.title,x.route,x.detail)));}
         const hunt=next===current && !!current && !home;
         const low=p.energy<=0;
         body.append(!next?button('До підземель','coop','',true):
@@ -95,15 +99,8 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
           job('Кузня','blacksmith','Поліпшення речей'),job('Риболовля','fishing','Улов'),
           job('Алхімія','alchemy','Зілля в дорогу'),job('Улюбленці','pets','Догляд'));
         body.append(button('Підготуватися до походу','world'));
-        const stock = id => (p.inventory||[]).reduce((n,it)=>n+(it.templateId===id&&!it.isLocked?(it.stackCount||1):0),0);
-        const copper=stock('ore_copper'), coal=stock('ore_coal'), perch=stock('fish_perch');
-        const recipe = (name,source,have,material) => {
-          const where = !copper?'mine':have<2?source:'alchemy';
-          const action = {mine:'До шахти',fishing:'На риболовлю',alchemy:'До алхіміка'}[where];
-          return button(name,where,`Мідна руда ${copper}/1 · ${material} ${have}/2 · ${action}`);
-        };
-        heading('Приготуй у дорогу');
-        group(recipe('Вогняна склянка','mine',coal,'Вугілля'),recipe('Еліксир тихої води','fishing',perch,'Окунь'));
+        const readyRecipes=preparation(p).filter(x=>x.ready).length;
+        body.append(button('Підготовка · рецепти','prepare',readyRecipes+' готових до виготовлення'));
       } else if (index===2) {
         const level=p.level, pts=(p.statPoints||0)+(p.talentPoints||0);
         body.append(button('Розвиток героя','sheet','Рівень '+level+' · вільні очки '+pts,true));
@@ -114,6 +111,9 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
         const equipped=set.filter(x=>worn.some(i=>i.templateId==='ae_uniq_'+x.id)).length;
         group(button('Сумка','inventory','Речей · '+(p.inventory||[]).length),button('Злиття','merge'),
           button('Кристали','gems'),button('Соратники','companions',level<5?'Від рівня 5':'Загін'));
+        const equipment=equipmentOverview(p);
+        heading('Стан спорядження');
+        group(button('Рідкість речей','inventory',equipment.tiers.map(x=>x.label+' '+x.count).join(' · ') || 'Немає спорядження'),button('Оновити речі','inventory',equipment.old.length+' речей нижче рівня героя на 10+'),button('Підготувати зілля',home?'prepare':'return',equipment.potions+' у сумці'),button('Торгівля',home?'market':'return','Продаж здобичі та закупівля'));
         heading('Комплект · '+set[0].set);
         body.append(button('Колекція','collection',`Знайдено ${owned}/${set.length} · споряджено ${equipped}`));
         if (level>=120) body.append(button('Парагон','paragon'));
@@ -129,9 +129,15 @@ export function installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,plac
           h('p',{},r.story),h('progress',{value:r.score,max:9,'aria-label':r.title}),
           button(r.goal,'world','Карта · рівень '+r.min)));
         body.append(button('Довідник','wiki'));
+      } else if(index===5) {
+        if(!home) return body.append(button('Повернутися в поселення','return','Алхімія та ремесла доступні в поселенні',true));
+        for(const recipe of preparation(p)){
+          body.append(h('div',{class:'aj-recipe'},h('strong',{},recipe.title),h('p',{},recipe.effect),h('small',{},'Герой '+recipe.level+' · алхімія '+recipe.skill),...recipe.ingredients.map(i=>h('div',{class:i.have>=i.need?'aj-enough':'aj-missing'},i.label+' '+i.have+'/'+i.need)),button(recipe.locked?'Розвивай алхімію':recipe.ready?'Виготовити':recipe.route==='mine'?'Добути матеріали':'Спіймати рибу',recipe.route)));
+        }
+        body.append(button('До поселення','settlement')); 
       } else {
         group(button('Друзі','friends'),button('Пошта','inbox'),button('Клани','clanSearch'),button('Штаб клану','clanHQ'),
-          button('Наставництво','mentor'),button('Запросити','invite'),button('Події королівства','board'),button('Рейтинг','leaderboard'));
+          button('Наставництво','mentor'),button('Запросити','invite'),button('Новини гри','news'),button('Події королівства','board'),button('Рейтинг','leaderboard'));
         if (home) body.append(button('Розмови в таверні','chat'));
       }
     },{cls:'aj-panel'});

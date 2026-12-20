@@ -2,7 +2,7 @@
 import {strict as assert} from 'node:assert';
 import {DatabaseSync} from 'node:sqlite';
 import {registerHooks} from 'node:module';
-import {trail,chapters} from '../addons/journey-v1.js';
+import {trail,chapters} from '../addons/journey-v2.js';
 import {guardMana,fieldPotion} from '../tgcloud/lib/skills.js';
 const hero={level:5,regionProgress:{}};
 assert.equal(trail(hero).length,9);
@@ -58,3 +58,18 @@ for (const mode of ['coop','duel','horde']) {
   assert.deepEqual(await pending(7,'A',[list[0].id]),[]);
 }
 console.log('Receipts for three modes, ownership and acknowledgement OK');
+const {preparation,equipmentOverview,priorities}=await import('../addons/progression-v2.js');
+const testPlayer={level:1,alchemyLevel:1,inventory:[{name:'Уголь',stackCount:2},{name:'Медная руда'}],equipped:{},energy:0};
+assert.equal(preparation(testPlayer)[0].ready,true);
+assert.equal(preparation(testPlayer)[1].route,'fishing');
+assert.equal(preparation(testPlayer)[2].locked,true);
+assert.equal(priorities(testPlayer,[])[0].route,'return');
+assert.equal(equipmentOverview(testPlayer).bag,2);
+const alt='8000000000000001';
+const altWrite=(baseRev,resetVersion,level=10,expected=0)=>handleCloudSave({method:'POST',body:{baseRev,device:'test',data:JSON.stringify({resetVersion,player:{userId:alt,level,name:'test'}})}},alt,false,expected);
+assert.equal((await altWrite(0,0)).status,200);
+assert.equal((await handleCloudSave({path:'/api/ae-save?full=1'},alt,false,1)).body.resetRequired,true);
+assert.equal((await altWrite(1,0,10,1)).status,409);
+assert.equal((await altWrite(1,1,1,1)).status,200);
+assert.equal((await handleCloudSave({path:'/api/ae-save?full=1'},alt,false,1)).body.level,1);
+console.log('Preparation, gear and reset generations OK');
