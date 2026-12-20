@@ -1,4 +1,4 @@
-import {installJourney} from "./journey-v3.js";
+import {installJourney} from "./journey-v4.js";
 // Aethelgard add-ons: item merging, friends & private messages, co-op dungeons, wiki,
 // story scenes for first visits, extra UI/combat sounds. Plain DOM, no build step.
 // Talks to the game through window.__aethBridge (set by the game provider on every render).

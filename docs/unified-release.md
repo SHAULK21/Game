@@ -13,3 +13,8 @@ Defense and potion values were aligned across the applicable battle modes; indiv
 - Browser mock: recipe selection, actual alchemy crafting, protected stack, pinned recipe, actual equip, market estimate, 340px width.
 - Existing duel/horde, reward and trade regression tests.
 - The repository contains prebuilt frontend assets, so changed bundles have new immutable URLs; the original assets remain available for existing clients.
+
+## Two interface modes and administration
+Fantasy Beta is retired. A saved `fantasy-beta` preference is migrated in place to `fantasy`, leaving the character snapshot untouched. Only Modern and Fantasy are selectable. The beta-only entry, layout, hunt dashboard and stylesheet are removed from the deployment; shared historic bundles and translation strings are kept for compatibility with old clients, but cannot activate the retired mode. Old clients must reopen the Mini App to load the current entry.
+
+For the existing administrator account using its main character: Герой → Панель адміністратора. The button opens the original native administration console; no new permission or server-side access is granted. Other accounts do not see the button.

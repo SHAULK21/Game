@@ -2,7 +2,7 @@
 import {strict as assert} from 'node:assert';
 import {DatabaseSync} from 'node:sqlite';
 import {registerHooks} from 'node:module';
-import {trail,chapters} from '../addons/journey-v3.js';
+import {trail,chapters} from '../addons/journey-v4.js';
 import {guardMana,fieldPotion} from '../tgcloud/lib/skills.js';
 const hero={level:5,regionProgress:{}};
 assert.equal(trail(hero).length,9);
@@ -101,3 +101,16 @@ const {potionFx}=await import('../tgcloud/lib/potions.js');
 assert.equal(potionFx({templateId:'pot_hp_small'}).heal,120);
 assert.equal(potionFx({templateId:'basic_boar_ration'}).heal,100);
 console.log('Live plan, protected stock, trade quotes and extended receipts OK');
+
+// The retired style is only recognized for migrating old preferences, never as a lazy entry.
+const {readFileSync,readdirSync}=await import('node:fs');
+const dist=new URL('../dist/',import.meta.url);
+const html=readFileSync(new URL('index.html',dist),'utf8');
+const imports=JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports;
+assert.ok(Object.values(imports).includes('/assets/aeth-shell-v3.js'));
+for(const path of Object.values(imports)){
+  const src=readFileSync(new URL(path.slice(1),dist),'utf8');
+  assert.doesNotMatch(src,/BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF/);
+}
+assert.ok(!readdirSync(new URL('assets/',dist)).some(f=>/^(?:BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF)/.test(f)));
+console.log('Two live interfaces; retired assets and loaders removed OK');
