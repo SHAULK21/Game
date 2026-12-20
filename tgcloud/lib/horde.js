@@ -131,7 +131,7 @@ function exchange(world, me, run, action, now, events, skillId) {
     else { run.potions--; const v = fieldPotion({...run, maxHp: h.maxHp}); run.hp = Math.min(h.maxHp, run.hp + v); events.push({t: 'heal', v}); run.log.push(`🧪 Зелье: +${v} HP`); }
   }
   let guard = false;
-  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
+  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; const heal=Math.max(0,Math.min(h.maxHp-run.hp,Math.round(h.maxHp*(kit.talents?.defendHeal||0)/100)));run.hp+=heal;if(heal)run.log.push(`💚 +${heal} HP`); run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
   if (action === 'skill') {
     const sk = (kit.skills || []).find(x => x.id === skillId);
     if (!sk || sk.mana > run.mp) action = 'attack';

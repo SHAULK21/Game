@@ -202,6 +202,7 @@ function resolve(d, actor, target, action, now, skillId) {
     actor.hp = Math.min(actor.maxHp, actor.hp + amount); d.log.push({who: actor.id, text: `🧪 ${actor.name} пьёт зелье: +${amount} HP`, heal: amount, to: actor.id});
   } else if (action === 'guard') {
     actor.guard = true; const g = guardMana(actor, actor.kit?.talents); actor.mp = Math.min(actor.maxMp, actor.mp + g);
+    const heal=Math.max(0,Math.min(actor.maxHp-actor.hp,Math.round(actor.maxHp*(actor.kit?.talents?.defendHeal||0)/100)));actor.hp+=heal;if(heal)d.log.push({who:actor.id,text:`💚 +${heal} HP`,heal,to:actor.id});
     d.log.push({who: actor.id, text: `🛡️ ${actor.name} встаёт в защиту (+${g} MP)`});
   } else if (action === 'skill') {
     const sk = kitSkills(actor).find(s => s.id === skillId); if (!sk) return strike(d, actor, target, 1);

@@ -194,7 +194,7 @@ export function raidTurn(world, me, run, action, skillId, item) {
   let guard = false;
   run.vampTurn = 0;
   if (action === 'potion') { if (run.potions > 0) { run.potions--; const v = fieldPotion({...run, maxHp: h.maxHp}); run.hp = Math.min(h.maxHp, run.hp + v); run.log.push(`🧪 Зелье: +${v} HP`); } else action = 'attack'; }
-  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
+  if (action === 'defend') { guard = true; const gain = guardMana(run, kit.talents); run.mp += gain; const heal=Math.max(0,Math.min(h.maxHp-run.hp,Math.round(h.maxHp*(kit.talents?.defendHeal||0)/100)));run.hp+=heal;if(heal)run.log.push(`💚 +${heal} HP`); run.log.push(`🛡️ Захист · −50% шкоди, +${gain} MP`); }
   if (action === 'skill') {
     const sk = (kit.skills || []).find(x => x.id === skillId);
     if (!sk || sk.mana > run.mp) action = 'attack';

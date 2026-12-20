@@ -3,6 +3,7 @@
 //  • chat lots: an item shared in the global chat with a fixed price (buy now) and/or price offers;
 //  • auctions: bids from the market wallet, the highest bid wins when the time is up.
 // The item is held by the server while a lot is open, so buying works while the seller is offline.
+import {residentQuote} from './economy.js';
 import {saleCheck} from './arenaExtras.js';
 const rows = (world, n) => (world.tables[n] ||= []);
 const same = (a, b) => String(a) === String(b);
@@ -223,16 +224,18 @@ const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length
 export function recommendPrice(world, it, now = Date.now()) {
   const tpl = String(it?.templateId || ''), up = Math.max(0, Number(it?.upgradeLevel) || 0);
   const unit = l => (Number(l.price_gold) || 0) / Math.max(1, Number(l.quantity) || 1);
-  const like = l => { const j = l.item_json || {}; return String(j.templateId || '') === tpl && (Number(j.upgradeLevel) || 0) === up; };
-  const lots = rows(world, 'market_listings');
-  const active = tpl ? lots.filter(l => l.status === 'active' && like(l)).map(unit).filter(v => v > 0) : [];
-  if (active.length) return {price: nice(median(active) * 0.95), basis: 'market', n: active.length};
-  const sold = tpl ? lots.filter(l => l.status === 'sold' && now - (Date.parse(l.sold_at || 0) || 0) < 30 * DAY && like(l)).map(unit).filter(v => v > 0) : [];
-  if (sold.length) return {price: nice(median(sold)), basis: 'sales', n: sold.length};
+  const quote=residentQuote(it,now);
+  const like = l => { const j = l.item_json || {}; return String(j.templateId || '') === tpl && (Number(j.upgradeLevel) || 0) === up && (j.rarity||'common')===(it.rarity||'common') && (Number(j.ascension)||0)===(Number(it.ascension)||0) && !!j.twoHanded===!!it.twoHanded && (j.targetClass||'')===(it.targetClass||''); };
+  const lots=rows(world,'market_listings'), extra=rows(world,'ae_lots');
+  const recent = d => {const t=Date.parse(d);return t<=now&&t>now-30*DAY;};
+  const sold=tpl?[...lots.filter(l=>l.status==='sold'&&recent(l.sold_at)&&like(l)).map(unit),...extra.filter(l=>l.status==='sold'&&recent(l.soldAt)&&like(l)).map(l=>Number(l.soldPrice))].filter(v=>v>0&&Number.isFinite(v)):[];
+  if (sold.length) return {price:nice(median(sold)),basis:'sales',n:sold.length,...quote};
+  const active=tpl?[...lots.filter(l=>l.status==='active'&&like(l)).map(unit),...extra.filter(l=>l.status==='active'&&l.kind!=='auction'&&like(l)).map(l=>Number(l.price))].filter(v=>v>0&&Number.isFinite(v)):[];
+  if (active.length) return {price:nice(median(active)*.95),basis:'market',n:active.length,...quote};
   const L = Math.max(1, Number(it?.level) || 1), base = Math.max((Number(it?.sellPrice) || 0) * 3, 20 + L * 12);
   const equip = !['resource', 'material', 'potion', 'food', 'fish', 'ore', 'consumable', 'tool'].includes(String(it?.type || ''));
   const k = equip ? (RARITY_K[it?.rarity] || 1) * (1 + 0.15 * up) * (1 + 0.25 * (Number(it?.ascension) || 0)) : 1;
-  return {price: nice(equip ? base * k : Math.max(1, (Number(it?.sellPrice) || 5) * 2)), basis: 'estimate', n: 0};
+  return {price: nice(equip ? base * k : Math.max(1, (Number(it?.sellPrice) || 5) * 2)), basis: 'estimate', n: 0,...quote};
 }
 export function handleMarketPlus(world, input, user, now, notify) {
   const path = String(input?.path || '').split('?')[0];
@@ -240,7 +243,7 @@ export function handleMarketPlus(world, input, user, now, notify) {
   const method = String(input?.method || 'GET').toUpperCase(), body = input?.body || {}, me = String(user.id);
   settleLots(world, now, notify); expireRequests(world, now);
   if (path === '/api/ae-market/price') {   // recommended prices for up to 50 items: {items: [{id, templateId, upgradeLevel, rarity, level, sellPrice, type, ascension}]}
-    const out = {}; for (const it of (Array.isArray(body.items) ? body.items : []).slice(0, 50)) if (it && it.id != null) out[String(it.id)] = recommendPrice(world, it, now);
+    const out = Object.create(null); for (const it of (Array.isArray(body.items) ? body.items : []).slice(0, 50)) if (it && it.id != null) {const q=recommendPrice(world,it,now);out[String(it.id)]={...q,...tax(q.price,player(world,me),now)};}
     return ok({prices: out});
   }
   if (path === '/api/ae-market/wallet' || ((path === '/api/ae-market/deposit' || path === '/api/ae-market/withdraw') && method === 'POST')) return wallet(world, path, body, me, now);

@@ -5,7 +5,7 @@
 
 // [name, stats] — heal, healFull, mana, atk %, def %, crit %, invuln, turns, throw damage + type
 const T = {
-  pot_hp_small: {heal: 150}, alc_hp_small: {heal: 120}, pot_hp_large: {heal: 350}, pot_hp_great: {heal: 650}, alc_hp_great: {heal: 650},
+  pot_hp_small: {heal: 120}, basic_boar_ration: {heal: 100}, alc_hp_small: {heal: 120}, pot_hp_large: {heal: 350}, pot_hp_great: {heal: 650}, alc_hp_great: {heal: 650},
   pot_mp_small: {mana: 80}, alc_mp_small: {mana: 80}, alc_mp_mid: {mana: 260}, alc_mp_great: {mana: 650},
   alc_berserk: {atk: 25, crit: 15, turns: 5}, alc_stoneskin: {def: 40, turns: 5}, alc_dragon_blood: {healFull: 1, inv: 1},
   alc_fish_water: {heal: 120, mana: 60}, alc_fish_scale: {def: 20, turns: 3}, alc_fish_hunter: {atk: 15, crit: 5, turns: 3},

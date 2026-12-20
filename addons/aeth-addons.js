@@ -1,4 +1,4 @@
-import {installJourney} from "./journey-v2.js";
+import {installJourney} from "./journey-v3.js";
 // Aethelgard add-ons: item merging, friends & private messages, co-op dungeons, wiki,
 // story scenes for first visits, extra UI/combat sounds. Plain DOM, no build step.
 // Talks to the game through window.__aethBridge (set by the game provider on every render).
@@ -114,7 +114,9 @@ import {installJourney} from "./journey-v2.js";
         h('span', {class: 'combat-mana-cost ' + (enough ? '' : 'combat-unavailable')}, `${c} MP`))),
         h('p', {class: 'combat-ledger-note'}, 'Неизвестный классовый навык откроется при развитии героя.')));
   }
+  const extendedClaims=new Set(['/api/ae-clanx/goal/claim','/api/ae-clanx/chest','/api/ae-clanx/raid/claim','/api/ae-clanx/fort/hunt/claim','/api/ae-clanx/wild/claim','/api/ae-clanx/wild/collect','/api/quests/special/claim','/api/ae-season/claim','/api/ae-mentor/claim']);
   async function api(path, method = 'GET', body) {
+    if(method==='POST'&&extendedClaims.has(path))body={...(body||{}),receiptHero:receiptHero()};
     const b = B(); if (!b) throw new Error('Игра ещё загружается.');
     if (body?.receiptHero && path!=="/api/ae-receipts") checkedHero = "";
     if (method !== "GET" && STATS_PATHS.test(path)) { const st = heroStatsPayload(); if (st) body = {...(body || {}), stats: st}; }
@@ -1942,7 +1944,7 @@ import {installJourney} from "./journey-v2.js";
   const deviceId = (() => { let d = localStorage.getItem('aeth_device_id'); if (!d) { d = (window.AethApk ? 'apk-' : 'tg-') + Math.random().toString(36).slice(2, 10); localStorage.setItem('aeth_device_id', d); } return d; })();
   // what counts as progress (not energy ticks or timestamps)
   const progressSig = raw => { try { const s = JSON.parse(raw), pl = s.player || {}; let h = 0;
-    const t = JSON.stringify([s.resetVersion, s.achievements, s.activeDungeonRun, pl.skills, pl.miningLevel, pl.miningExp, pl.alchemyLevel, pl.alchemyExp, pl.unlockedHiddenSkills, pl.unlockedRegionIds, pl.activePet, pl.craftedPetIds, pl.maxInventorySlots, pl.arenaRating, pl.arenaTickets, pl.id, pl.rewardReceipts, pl.paragonExp, pl.paragonLevel, pl.regionalRewardsClaimed, pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, pl.inventory, pl.equipped, pl.statsSummary, pl.ascension, pl.attributes, pl.statPoints, pl.talents, pl.talentPoints, pl.regionProgress, pl.adventureJournal, pl.aeUniques, pl.paragon, pl.fishing, pl.miningExpedition, pl.worldPlace, pl.currentRegionId, s.quests]);
+    const t = JSON.stringify([s.resetVersion, s.achievements, s.activeDungeonRun, pl.skills, pl.miningLevel, pl.miningExp, pl.alchemyLevel, pl.alchemyExp, pl.unlockedHiddenSkills, pl.unlockedRegionIds, pl.activePet, pl.craftedPetIds, pl.maxInventorySlots, pl.arenaRating, pl.arenaTickets, pl.id, pl.aeRecipePlan, pl.rewardReceipts, pl.paragonExp, pl.paragonLevel, pl.regionalRewardsClaimed, pl.name, pl.classId, pl.level, pl.exp, pl.gold, pl.silver, pl.inventory, pl.equipped, pl.statsSummary, pl.ascension, pl.attributes, pl.statPoints, pl.talents, pl.talentPoints, pl.regionProgress, pl.adventureJournal, pl.aeUniques, pl.paragon, pl.fishing, pl.miningExpedition, pl.worldPlace, pl.currentRegionId, s.quests]);
     for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return String(h); } catch { return ''; } };
   const heroOf = raw => { try { const pl = JSON.parse(raw).player || {}; return {name: pl.name || 'Герой', level: pl.level || 1, cls: CLASS_NAME?.[pl.classId] || pl.classId || ''}; } catch { return {name: 'Герой', level: 1}; } };
   let cloudReady = false, cloudBusy = false, cloudForce = false;  // cloudForce: the next push may lower the level (admin-set level)
@@ -2968,8 +2970,8 @@ import {installJourney} from "./journey-v2.js";
       rer();
     };
     const go = t => { tab = t; rer(); loadTab(t); if (t === 'fort') firstStory('fortress'); };
-    const claimGoal = async g => { try { const r = await api('/api/ae-clanx/goal/claim', 'POST', {key: g.key}); applyReward(r.reward); sfx.play('coins'); bigBanner(`🎯 Награда клана: ${rewardText(r.reward)}`, false); await load(); } catch (e) { toast(cleanError(e)); } };
-    const openChest = async () => { try { const r = await api('/api/ae-clanx/chest', 'POST', {}); applyReward(r.reward); sfx.play('coins'); try { Telegram.WebApp.HapticFeedback.notificationOccurred('success'); } catch {} bigBanner(`🎁 Клановый сундук: ${rewardText(r.reward)}`, !!r.reward.fragments); await load(); } catch (e) { toast(cleanError(e)); } };
+    const claimGoal = async g => { try { const r = await api('/api/ae-clanx/goal/claim', 'POST', {key: g.key}); creditClaim(r); sfx.play('coins'); bigBanner(`🎯 Награда клана: ${rewardText(r.reward)}`, false); await load(); } catch (e) { toast(cleanError(e)); } };
+    const openChest = async () => { try { const r = await api('/api/ae-clanx/chest', 'POST', {}); creditClaim(r); sfx.play('coins'); try { Telegram.WebApp.HapticFeedback.notificationOccurred('success'); } catch {} bigBanner(`🎁 Клановый сундук: ${rewardText(r.reward)}`, !!r.reward.fragments); await load(); } catch (e) { toast(cleanError(e)); } };
     const res = (c, t) => { const lack = k => (t?.[k] ?? 0) < (c[k] || 0); return h('span', {class: 'ae-fort-cost'}, h('span', {class: lack('gold') ? 'ae-bad' : ''}, `${fmt(c.gold)} 🪙`), c.silver ? h('span', {class: lack('silver') ? 'ae-bad' : ''}, ` · ${fmt(c.silver)} 🥈`) : '', c.ore ? h('span', {class: lack('ore') ? 'ae-bad' : ''}, ` · ${fmt(c.ore)} руды`) : ''); };
     const hrs = ms => { const m = Math.round(ms / 60e3); return m >= 60 ? `${Math.floor(m / 60)} ч${m % 60 ? ' ' + (m % 60) + ' мин' : ''}` : `${m} мин`; };
     function fortBody(body) {
@@ -3145,10 +3147,8 @@ import {installJourney} from "./journey-v2.js";
     }
     // ---------- wandering bosses: clan scouts find them, the clan is summoned for 6 hours ----------
     const wildCall = async (path, body, okText) => { try { wildD = await api('/api/ae-clanx/wild' + path, 'POST', body || {}); sfx.play('coins', 0.4); if (okText) toast(okText); } catch (e) { toast(cleanError(e)); } rer(); };
-    const collectWild = async () => { try { const r = await api('/api/ae-clanx/wild/collect', 'POST', {}); applyReward(r.reward);
-        const p = me(); const gifts = []; for (let i = 0; i < (r.unique || 0); i++) { const u = rollUnique(p); if (u) gifts.push(makeUnique(p, u)); }
-        if (gifts.length) B()?.setPlayer(cur => cur && {...cur, inventory: [...cur.inventory, ...gifts], aeUniques: [...new Set([...(cur.aeUniques || []), ...gifts.map(i => i.templateId.slice(8))])]});
-        bigBanner(`🏆 Награда за ${r.bosses.join(', ')}: ${rewardText(r.reward)}${gifts.length ? ` и 📜 ${gifts.map(g => g.name).join(', ')}` : ''}`, true); sfx.play('coins');
+    const collectWild = async () => { try { const r = await api('/api/ae-clanx/wild/collect', 'POST', {}); creditClaim(r);
+        bigBanner(`🏆 Награда за ${r.bosses.join(', ')}: ${rewardText(r.reward)}${r.unique ? ' · 📜 унікальні речі' : ''}`, true); sfx.play('coins');
         wildD = await api('/api/ae-clanx/wild'); } catch (e) { toast(cleanError(e)); } rer(); };
     function wildBody(body) {
       if (!wildD) return body.append(h('p', {class: 'ae-empty'}, 'Загрузка…'));
@@ -3292,7 +3292,7 @@ import {installJourney} from "./journey-v2.js";
       catch (e) { toast(cleanError(e)); } finally { busy = false; rer(); }
     };
     const floatAt = (sel, text, cls) => requestAnimationFrame(() => { const el = st.body.querySelector(sel); if (!el) return; const r = zrect(el), n = h('div', {class: 'ae-float ' + cls, style: `left:${r.left + r.width * 0.45}px;top:${r.top + r.height * 0.25}px`}, text); document.body.append(n); setTimeout(() => n.remove(), 900); });
-    const claim = async () => { try { const r = await api(base + '/claim', 'POST', {}); if (!r.alreadyClaimed) { applyReward(r.reward); toast('Награда: ' + rewardText(r.reward)); } closePanel(); setTimeout(() => wild ? openClanHQ('wild') : hunt ? openClanHQ('fort') : reopenClan(), 300); } catch (e) { toast(cleanError(e)); } };
+    const claim = async () => { try { const r = await api(base + '/claim', 'POST', {}); if (!r.alreadyClaimed) { creditClaim(r); toast('Награда: ' + rewardText(r.reward)); } closePanel(); setTimeout(() => wild ? openClanHQ('wild') : hunt ? openClanHQ('fort') : reopenClan(), 300); } catch (e) { toast(cleanError(e)); } };
     const st = openPanel(wild ? '🐉 Бродячий босс' : hunt ? '🐾 Клановая охота' : '🐲 Страж клановых врат', body => {
       if (err) return body.append(h('p', {class: 'ae-empty'}, err), h('button', {class: 'ae-btn ae-wide', type: 'button', onclick: () => { closePanel(); openClanHQ(wild ? 'wild' : hunt ? 'fort' : 'main'); }}, '← В штаб клана'));
       if (!run) return body.append(h('p', {class: 'ae-empty'}, 'Загрузка…'));
@@ -4283,9 +4283,9 @@ import {installJourney} from "./journey-v2.js";
   // is recovered from the server, never reconstructed from UI counters.
   const receiptHero = () => String(me()?.id || '');
   function creditClaim(r) {
-    if (!r?.reward || r.alreadyClaimed) return;
+    if (!r?.reward || r.alreadyClaimed || (r.receiptHero && r.receiptHero!==receiptHero())) return;
     const w = r.reward;
-    applyReward({...w, fragments:w.fragments || Number(!!w.fragment)}, B(), r.receipt);
+    applyReward({...w, fragments:w.fragments || Number(!!w.fragment),unique:w.unique||r.unique||0}, B(), r.receipt);
     setTimeout(cloudPush, 1800);
   }
   let checkedHero = '', checking = false;
@@ -4309,7 +4309,9 @@ import {installJourney} from "./journey-v2.js";
   function applyReward(w, b = B(), receipt) {
     b.setPlayer(p => { if (!p || (receipt && p.rewardReceipts?.includes(receipt))) return p; let inv = p.inventory;
       if (w.fragments) { inv = inv.slice(); const i = inv.findIndex(x => x.templateId === 'ascension_fragment' && !x.serverOwned && !x.isLocked); if (i >= 0) inv[i] = {...inv[i], stackCount: (inv[i].stackCount || 1) + w.fragments}; else inv.push({id: 'quest_' + uuid4(), templateId: 'ascension_fragment', name: 'Осколок вознесения', type: 'material', rarity: 'rare', level: 1, upgradeLevel: 0, icon: '✦', stats: {}, sellPrice: 0, disassembleYield: {}, stackCount: w.fragments}); }
-      const n = {...p, ...(receipt ? {rewardReceipts:[...(p.rewardReceipts || []).slice(-63),receipt]} : {}), inventory: inv, gold: (p.gold || 0) + (w.gold || 0), silver: (p.silver || 0) + (w.silver || 0), arenaTickets: (p.arenaTickets || 0) + (w.tickets || 0)};
+      const gifts=[]; for(let j=0;j<(w.unique||0);j++){const u=rollUnique(p);if(u)gifts.push(makeUnique(p,u));}
+      if(gifts.length)inv=[...inv,...gifts];
+      const n = {...p, ...(gifts.length?{aeUniques:[...new Set([...(p.aeUniques||[]),...gifts.map(i=>i.templateId.slice(8))])]}:{}), ...(receipt ? {rewardReceipts:[...(p.rewardReceipts || []).slice(-63),receipt]} : {}), inventory: inv, gold: (p.gold || 0) + (w.gold || 0), silver: (p.silver || 0) + (w.silver || 0), arenaTickets: (p.arenaTickets || 0) + (w.tickets || 0)};
       return w.exp && b.gainExp ? b.gainExp(n, w.exp).player : n; });
   }
   const rewardText = w => [w.gold && `${fmt(w.gold)} 🪙`, w.silver && `${fmt(w.silver)} 🥈`, w.exp && `${fmt(w.exp)} опыта`, w.fragments && `${w.fragments} ✦ осколок`, w.tickets && `${w.tickets} 🎟️ ${w.tickets === 1 ? 'билет' : w.tickets < 5 ? 'билета' : 'билетов'} арены`].filter(Boolean).join(' · ');
@@ -4327,7 +4329,7 @@ import {installJourney} from "./journey-v2.js";
             h('div', {class: 'ae-row'}, h('span', {class: 'ae-entry-icon'}, q.icon), h('div', {class: 'ae-grow'}, h('b', {}, q.title), h('div', {class: 'ae-sub'}, 'Награда: ' + rewardText(q.reward)))),
             h('div', {class: 'ae-bar'}, h('i', {style: `width:${100 * q.progress / q.need}%`}), h('span', {}, `${q.progress} / ${q.need}`)),
             q.claimed ? h('div', {class: 'ae-sub'}, '✓ Награда получена') : done ? h('button', {class: 'ae-btn ae-primary ae-wide', type: 'button', onclick: async () => {
-              try { const r = await api('/api/quests/special/claim', 'POST', {id: q.id}); applyReward(r.reward); B()?.sound?.playVictory?.(); toast('Награда: ' + rewardText(r.reward)); load(); refreshQuestBadge(); } catch (e) { toast(cleanError(e)); }
+              try { const r = await api('/api/quests/special/claim', 'POST', {id: q.id}); creditClaim(r); B()?.sound?.playVictory?.(); toast('Награда: ' + rewardText(r.reward)); load(); refreshQuestBadge(); } catch (e) { toast(cleanError(e)); }
             }}, '🎁 Забрать награду') : h('button', {class: 'ae-btn ae-wide', type: 'button', onclick: () => /coop/.test(q.id) ? openCoop() : openDuel()}, /coop/.test(q.id) ? 'К кооп-подземельям' : 'К дуэлям')));
         }
       }
@@ -4600,7 +4602,7 @@ import {installJourney} from "./journey-v2.js";
     forgeClaiming = true; const release = b.busy ? b.busy() : () => {}; let done = 0;
     try {
       for (const it of list) {
-        try { if (it.isLocked && !(await unlockServerItem(it.id))) throw new Error('Не удалось снять защиту с предмета.'); const local = {...(await claimFromServer(it)), isLocked: false}; rememberGone([it.id]); b.setPlayer(cur => cur && {...cur, inventory: cur.inventory.map(i => i.id === it.id ? local : i)}); done++; }
+        try { if (it.isLocked) throw new Error('Спочатку зніми захист із речі в сумці.'); const local = {...(await claimFromServer(it)), isLocked: false}; rememberGone([it.id]); b.setPlayer(cur => cur && {...cur, inventory: cur.inventory.map(i => i.id === it.id ? local : i)}); done++; }
         catch (e) { toast(cleanError(e)); }
       }
     } finally { release(); forgeClaiming = false; }
@@ -4613,36 +4615,6 @@ import {installJourney} from "./journey-v2.js";
         h('small', {class: 'ae-sub', style: 'display:block;margin-top:6px'}, 'Вещь с рынка или подарок переносится в обычную сумку, после этого её можно точить.'));
       el.style.padding = '8px'; el.style.border = '0';
     }
-  }
-
-  // ---------- sale protection removed: hide its buttons and unlock every item (local and server-held) ----------
-  const unlocked = new Set();
-  async function unlockServerItem(id) {
-    if (unlocked.has(id)) return true; unlocked.add(id);
-    try {
-      let r = await api('/api/items/' + encodeURIComponent(id) + '/lock', 'POST', {});
-      if (r && r.locked === true) r = await api('/api/items/' + encodeURIComponent(id) + '/lock', 'POST', {});
-      if (r && r.locked === true) { unlocked.delete(id); return false; }
-      B()?.setPlayer(cur => cur && {...cur, inventory: cur.inventory.map(i => i.id === id ? {...i, isLocked: false} : i)});
-      return true;
-    } catch { unlocked.delete(id); return false; }
-  }
-  function dropLocks() {
-    const b = B(), p = me(); if (!b || !p?.inventory) return;
-    const eqList = Object.values(p.equipped || {}).filter(Boolean);
-    if ([...p.inventory, ...eqList].some(i => i.isLocked && !i.serverOwned)) {
-      const un = i => i && i.isLocked && !i.serverOwned ? {...i, isLocked: false} : i;
-      b.setPlayer(cur => cur && {...cur, inventory: cur.inventory.map(un), equipped: Object.fromEntries(Object.entries(cur.equipped || {}).map(([k, v]) => [k, un(v)]))});
-    }
-    for (const i of [...p.inventory, ...eqList]) if (i.isLocked && i.serverOwned && !unlocked.has(i.id)) unlockServerItem(i.id);
-  }
-  setInterval(() => { if (document.hidden) return; try { dropLocks(); } catch {} }, 3000);
-  function hideLockUi() {
-    for (const btn of document.querySelectorAll('button')) {
-      const t = (btn.textContent || '').trim();
-      if (/^(Защитить от продажи|Разблокировать|🔒 Запереть|🔓 Отпереть)$/.test(t) && btn.style.display !== 'none') btn.style.display = 'none';
-    }
-    for (const el of document.querySelectorAll('.inventory-bag-state')) if ((el.textContent || '').trim() === 'Защитить от продажи') el.style.display = 'none';
   }
 
   // ---------- hunt modes: only names by default, details under a spoiler ----------
@@ -4857,7 +4829,7 @@ import {installJourney} from "./journey-v2.js";
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, String(v)); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', {bubbles: true})); };
   async function priceFor(it) {
     if (priceCache.has(it.id) || priceBusy.has(it.id)) return; priceBusy.add(it.id);
-    try { const r = await api('/api/ae-market/price', 'POST', {items: [{id: it.id, templateId: it.templateId, upgradeLevel: it.upgradeLevel || 0, rarity: it.rarity, level: it.level, sellPrice: it.sellPrice, type: it.type, ascension: ascOf(it) || 0}]});
+    try { const r = await api('/api/ae-market/price', 'POST', {items: [{id: it.id, templateId: it.templateId, upgradeLevel: it.upgradeLevel || 0, rarity: it.rarity, level: it.level, sellPrice: it.sellPrice, type: it.type, targetClass:it.targetClass, twoHanded:!!it.twoHanded, ascension: ascOf(it) || 0}]});
       if (r.prices?.[it.id]) priceCache.set(it.id, r.prices[it.id]); } catch {} finally { priceBusy.delete(it.id); }
   }
   const BASIS = {market: n => `по рынку: чуть ниже текущих лотов (${n})`, sales: n => `по продажам за 30 дней (${n})`, estimate: () => 'оценка по уровню, редкости и заточке'};
@@ -5516,7 +5488,7 @@ import {installJourney} from "./journey-v2.js";
   function openSeason() {
     let d = null, tab = 'track';
     const load = async () => { try { d = await api('/api/ae-season'); } catch (e) { toast(cleanError(e)); } if (openPanelState === st) st.rerender(); };
-    const claim = async t => { try { const r = await api('/api/ae-season/claim', 'POST', {tier: t}); applyReward(r.reward); sfx.play('coins');
+    const claim = async t => { try { const r = await api('/api/ae-season/claim', 'POST', {tier: t}); creditClaim(r); sfx.play('coins');
         bigBanner(`🏆 Сезон 1 · ступень ${t}: ${[rewardText(r.reward), r.title && `титул «${r.title}»`, r.premiumDays && `${r.premiumDays} дня Premium`].filter(Boolean).join(', ')}`, false); await load(); } catch (e) { toast(cleanError(e)); } };
     const st = openPanel('🏆 Сезон 1 · Пробуждение', body => {
       if (!d) return body.append(h('p', {class: 'ae-empty'}, 'Загрузка…'));
@@ -5556,7 +5528,7 @@ import {installJourney} from "./journey-v2.js";
     let d = null, busy = false;
     const load = async () => { try { d = await api('/api/ae-mentor'); } catch (e) { toast(cleanError(e)); } if (openPanelState === st) st.rerender(); };
     const call = async (path, body) => { if (busy) return; busy = true; try { const r = await api('/api/ae-mentor/' + path, 'POST', body); d = r;
-        if (r.reward) { applyReward(r.reward); sfx.play('coins'); bigBanner(`🎓 Награда наставничества: ${rewardText(r.reward)}`, false); }
+        if (r.reward) { creditClaim(r); sfx.play('coins'); bigBanner(`🎓 Награда наставничества: ${rewardText(r.reward)}`, false); }
         if (r.toast) toast(r.toast); } catch (e) { toast(cleanError(e)); } busy = false; if (openPanelState === st) st.rerender(); };
     const steps = (x, role) => h('div', {class: 'ae-mentor-steps'}, x.steps.map(s => { const got = role === 'm' ? s.gotM : s.gotA, rw = role === 'm' ? s.m : s.a;
       if (s.before) return h('div', {class: 'ae-mentor-step is-got'}, h('b', {}, `${s.lvl} ур.`), h('small', {}, 'пройдено до наставничества'));
@@ -6449,7 +6421,7 @@ ${(() => { const st = B()?.stats; return st ? `<div class="p-2.5 rounded-xl bg-[
   new MutationObserver(muts => {
     for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) soundScan(n.matches?.('.combat-damage-pop') ? n.parentElement : n);
     if (queued) return; queued = true;
-    requestAnimationFrame(() => { queued = false; try { injectEntries(); injectAdmin(); decorateDungeons(); injectBag(); injectDungeonExit(); decorateTiles(); decorateSlots(); decorateTwoHandSlot(); injectBell(); syncTravel(); hideLockUi(); injectModeToggle(); decorateCurrencies(); applyHeaderAvatar(); heavyPass(); } catch (e) { console.warn('ae inject', e); } });
+    requestAnimationFrame(() => { queued = false; try { injectEntries(); injectAdmin(); decorateDungeons(); injectBag(); injectDungeonExit(); decorateTiles(); decorateSlots(); decorateTwoHandSlot(); injectBell(); syncTravel(); injectModeToggle(); decorateCurrencies(); applyHeaderAvatar(); heavyPass(); } catch (e) { console.warn('ae inject', e); } });
   }).observe(document.documentElement, {childList: true, subtree: true});
   setInterval(() => { try { storyTick(); } catch (e) { console.warn('ae story', e); } }, 1200);
   // The game moves the travel bar by restyling it (no DOM insertions), so poll while a journey card is open.
@@ -7256,5 +7228,5 @@ html[data-in-combat] .fantasy-shell-nav .game-nav-item+.game-nav-item::before{co
 @media (prefers-reduced-motion:reduce){.ae-story,.ae-story-card img{animation:none}.ae-confetti{display:none}}`;
   document.head.append(h('style', {id: 'ae-styles'}, css));
   window.__aethOpen = {sub: () => openSub(), board: () => openBoard(), path: () => openPath(), daily: () => openDaily(), chars: () => openChars(), stats: () => openAdminStats(), card: (id, n) => openPlayerCard(id, n), auction: t => openAuction(t || "all"), settings: () => openTgSettings(), ui: () => openUiScale(), coop: () => openCoop(), companions: () => openCompanions(), clanFort: () => openClanHQ("fort"), lands: () => openClanHQ("lands"), collection: () => openCollection(), wild: () => openClanHQ('wild'), promoAdmin: () => openPanel('🎟️ Промокоды', b => b.append(adminPromoBlock())), newsAdmin: () => openPanel('📰 Новости', b => b.append(adminNewsBlock())), mailAdmin: () => openPanel('✉️ Почта', b => b.append(adminMailBlock())), inbox: openInbox, merge: openMerge, friends: openFriends, coop: openCoop, wiki: openWiki, duel: openDuel, promo: openPromo, pulse: socialPulse, horde: () => openHorde(), profile: () => openProfile(), card: (id, name) => openPlayerCard(id, name), stats: () => openAdminStats(), quests: () => openSpecialQuests(), invite: () => openInvite(), clanHQ: t => openClanHQ(t), clanRaid: () => openClanRaid(), clanSearch: () => openClanSearch(), auction: t => openAuction(t), wallet: n => openMarketWallet(n), shareItem: it => openShareItem(it), clanDonate: () => openClanDonate(), clanDeposit: () => openClanDeposit(), gems: t => openGems(t), legend: () => makeLegendary(me()), gear: r => makeGear(me(), r)};
-  installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,placeBadge,toast,special:{news:openNews,cloud:openCloudPanel,season:openSeason,mentor:openMentor,paragon:openParagon}});
+  installJourney({h,me,B,openPanel,closePanel,STORY,uniqFound,placeBadge,toast,request:api,special:{news:openNews,cloud:openCloudPanel,season:openSeason,mentor:openMentor,paragon:openParagon}});
 })();

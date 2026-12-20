@@ -1,6 +1,6 @@
 // Keep a server-authored receipt until the browser confirms a saved snapshot.
 // The account slot is taken from the authenticated request, never from its body.
-const CLAIMS = new Set(['/api/coop/claim','/api/horde/claim','/api/duel/claim']);
+const CLAIMS = new Set(['/api/coop/claim','/api/horde/claim','/api/duel/claim','/api/ae-clanx/goal/claim','/api/ae-clanx/chest','/api/ae-clanx/raid/claim','/api/ae-clanx/fort/hunt/claim','/api/ae-clanx/wild/claim','/api/ae-clanx/wild/collect','/api/quests/special/claim','/api/ae-season/claim','/api/ae-mentor/claim']);
 export async function withReceipts(world,input,user,now,dispatch) {
   const path = input?.path;
   const sync = path === '/api/ae-receipts';
@@ -19,9 +19,10 @@ export async function withReceipts(world,input,user,now,dispatch) {
   const reply = await dispatch();
   if (reply?.status===200 && reply.body?.reward && !reply.body.alreadyClaimed) {
     const id = crypto.randomUUID();
-    const reward = {...reply.body.reward};
+    const reward = {...reply.body.reward,...(path==='/api/ae-clanx/wild/collect'?{unique:reply.body.unique||0}:{})};
     list.push({id,owner,hero,at:now,reward});
     reply.body.receipt = id;
+    reply.body.receiptHero=hero;
   }
   return reply;
 }
