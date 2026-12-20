@@ -5,6 +5,7 @@
 import {db} from 'sdk';
 import {executeHeroCommand} from './heroCommands.js';
 import {gatherKinds} from './gatherCommands.js';
+import {fishingKinds} from './fishingCommands.js';
 import {encodeDocument, decodeDocument} from './storageCodec.js';
 
 const MAX = 600 * 1024;
@@ -50,8 +51,9 @@ export async function handleCloudSave(input, userId, isAdmin = false, resetVersi
   const now = new Date().toISOString(), level = Math.max(1, Math.min(999, Number(save.player.level) || 1)), name = String(save.player.name || '').slice(0, 40);
   // Operation receipts are server-owned metadata; old snapshot writers cannot erase or invent them.
   let previous;try{previous=row&&!stale(row)?JSON.parse(decodeDocument(row.data)):null}catch{}
-  delete save.engineReceipts;
+  delete save.engineReceipts;delete save.engineFishing;
   if(previous&&previous.player?.id===save.player.id&&Number(previous.resetVersion||0)===Number(save.resetVersion||0)&&Array.isArray(previous.engineReceipts))save.engineReceipts=previous.engineReceipts;
+  if(previous&&previous.player?.id===save.player.id&&Number(previous.resetVersion||0)===Number(save.resetVersion||0)&&previous.engineFishing){save.engineFishing=previous.engineFishing;save.player.fishing=previous.engineFishing;}
   const enc = encodeDocument(JSON.stringify(save));
   // keep the replaced hero when the new one is weaker or comes from another device: «Вернуть прошлую версию» can bring it back
   if (row && !stale(row) && (level < (Number(row.level) || 1) || row.device !== device || b.force)) {
@@ -94,14 +96,14 @@ async function runHeroCommand(input,me,row,resetVersion,commandContext) {
   const b=input.body||{}, op=b.operationId, command=b.command;
   const bad=(status,error,extra={})=>({status,body:{error,...extra}});
   if(String(input.method).toUpperCase()!=='POST'||typeof op!=='string'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(op)||
-     !command||!['alchemy','craft',...gatherKinds].includes(command.kind)||typeof command.recipeId!=='string'||command.recipeId.length>100||
+     !command||!['alchemy','craft',...gatherKinds,...fishingKinds].includes(command.kind)||typeof command.recipeId!=='string'||command.recipeId.length>100||
      typeof b.hero!=='string'||!Number.isSafeInteger(b.baseRev)||!Number.isSafeInteger(b.resetVersion))return bad(400,'Некоректна команда.');
   if(!row)return bad(409,'Спочатку синхронізуй героя.',{conflict:true,rev:0});
   let save;try{save=JSON.parse(decodeDocument(row.data))}catch{return bad(409,'Не вдалося прочитати збереження.')}
   if(String(save.player?.userId)!==me||String(save.player?.id)!==b.hero||Number(save.resetVersion||0)!==b.resetVersion||
      (resetVersion!==null&&resetVersion!==b.resetVersion))return bad(409,'Герой змінився. Онови гру.',{conflict:true,resetRequired:resetVersion!==null&&resetVersion!==b.resetVersion,...meta(row)});
   const receipt=Array.isArray(save.engineReceipts)?save.engineReceipts.find(x=>x.id===op):null;
-  const fingerprint=command.kind+':'+command.recipeId+(command.kind==='upgrade'&&command.protected===true?':protected':'');
+  const fingerprint=command.kind+':'+command.recipeId+(command.kind==='upgrade'&&command.protected===true?':protected':'')+(fishingKinds.has(command.kind)&&Number.isSafeInteger(command.step)?':'+command.step:'');
   if(receipt){
     if(receipt.fingerprint!==fingerprint)return bad(409,'Команда вже використана для іншої дії.');
     return {status:200,body:{...meta(row),data:JSON.stringify(save),message:receipt.message,details:receipt.details,replayed:true,commandRev:receipt.rev}};

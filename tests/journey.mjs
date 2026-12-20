@@ -114,7 +114,7 @@ const {readFileSync,readdirSync}=await import('node:fs');
 const dist=new URL('../dist/',import.meta.url);
 const html=readFileSync(new URL('index.html',dist),'utf8');
 const imports=JSON.parse(html.match(/<script type="importmap">(.*?)<\/script>/s)[1]).imports;
-assert.ok(Object.values(imports).includes('/assets/aeth-shell-v5.js'));
+assert.ok(Object.values(imports).includes('/assets/aeth-shell-v6.js'));
 for(const path of Object.values(imports)){
   const src=readFileSync(new URL(path.slice(1),dist),'utf8');
   assert.doesNotMatch(src,/BetaHuntDashboard|FantasyBetaLayout|entry-D8TTaueX|entry-D7bEWsF/);
@@ -178,3 +178,49 @@ assert.equal((await handleCloudSave({path:'/api/ae-save',method:'POST',body:{dat
 const mineOp={path:'/api/ae-save/command',method:'POST',body:{operationId:crypto.randomUUID(),baseRev:1,hero:'mine-703',resetVersion:0,command:{kind:'mine',recipeId:'ore_coal'}}};
 const miningPair=await Promise.all([handleCloudSave(mineOp,'703',false,0),handleCloudSave(mineOp,'703',false,0)]);assert.ok(miningPair.every(r=>r.status===200));assert.ok(miningPair.some(r=>r.body.replayed));assert.equal(miningPair[0].body.details.yieldCount,miningPair[1].body.details.yieldCount);assert.equal(JSON.parse(miningPair[0].body.data).player.stamina,97);
 console.log('All 11 veins, expedition, equipment, disposal and forge with paid failure and replay OK');
+// Fishing uses the original 4 spots, 12 species, and 3 rod tiers; server time and step gate each transition.
+const {fishCatalog,fishingSpots,fishingRods,fishIntent}=await import('../tgcloud/lib/fishingRules.js');
+assert.equal(fishCatalog.length,12);assert.equal(fishingSpots.length,4);assert.equal(fishingRods.length,3);
+const fishBase={...gatherBase,player:{...gatherBase.player,stamina:100,silver:1000,fishing:{exp:0,level:1,rod:0}}};
+const fish=(sv,kind,id,now,step)=>executeHeroCommand(sv,{kind:'fish-'+kind,recipeId:id,step},{random:()=>.8,id:()=>crypto.randomUUID(),now});
+let f=fish(fishBase,'cast','river',1000000);assert.ok(f.success);assert.equal(f.player.stamina,96);
+let sv={...fishBase,player:f.player,...f.savePatch},cast=f.player.fishing.cast;
+assert.equal(fish(sv,'hook',cast.id,cast.biteAt-1).success,false);
+assert.equal(fish(sv,'hook',cast.id,cast.expiresAt+1).success,false);
+f=fish(sv,'hook',cast.id,cast.biteAt);assert.ok(f.success);sv={...sv,player:f.player,...f.savePatch};
+assert.equal(fish(sv,'pull',cast.id,cast.biteAt,0).success,false);
+for(let i=0;i<26;i++){
+ const c=sv.player.fishing.cast;if(c.fight.progress>=100||c.fight.lost)break;
+ const intent=fishIntent(c),action=c.fight.tension>75?'slack':intent.mood==='rush'?'brace':'pull';
+ const next=fish(sv,action,c.id,c.fight.readyAt,c.fight.step);assert.ok(next.success);sv={...sv,player:next.player,...next.savePatch};
+ assert.equal(fish(sv,action,c.id,c.fight.readyAt+1000,c.fight.step).success,false);
+}
+if(sv.player.fishing.cast.fight.progress>=100){f=fish(sv,'land',cast.id,cast.expiresAt+100000);assert.ok(f.success);assert.equal(f.player.fishing.catches,1);assert.equal(f.player.inventory.filter(i=>i.templateId.startsWith('fish_')).length,1);assert.equal(fish({...sv,player:f.player,...f.savePatch},'land',cast.id,cast.expiresAt+100000).success,false);}
+else assert.ok(sv.player.fishing.cast.fight.lost);
+const fishSave={...fishBase,player:{...fishBase.player,userId:'704',id:'fish-704'}};
+await handleCloudSave({path:'/api/ae-save',method:'POST',body:{data:JSON.stringify(fishSave),baseRev:0,device:'test'}},'704',false,0);
+const fishOp={path:'/api/ae-save/command',method:'POST',body:{operationId:crypto.randomUUID(),baseRev:1,hero:'fish-704',resetVersion:0,command:{kind:'fish-cast',recipeId:'river'}}};
+const fp=await Promise.all([handleCloudSave(fishOp,'704',false,0,{now:1000000}),handleCloudSave(fishOp,'704',false,0,{now:1000000})]);assert.ok(fp.every(x=>x.status===200));assert.equal(fp[0].body.details.fishing.cast.id,fp[1].body.details.fishing.cast.id);
+const fake=JSON.parse(fp[0].body.data);fake.player.fishing={...fake.player.fishing,catches:999};fake.engineFishing=fake.player.fishing;
+assert.equal((await handleCloudSave({path:'/api/ae-save',method:'POST',body:{baseRev:2,device:'test',data:JSON.stringify(fake)}},'704',false,0)).status,200);
+const canonicalFish=JSON.parse((await handleCloudSave({path:'/api/ae-save?full=1'},'704',false,0)).body.data);
+assert.equal(canonicalFish.engineFishing.catches,0);assert.equal(canonicalFish.player.fishing.catches,0);
+console.log('Fishing: server clock, movement gates, protected journal, CAS replay and catalog OK');
+// Exact formulas of the native combat build, with deterministic rolls.
+const {damageValue,playerStrikes,enemyStrike,handleCombatMath}=await import('../tgcloud/lib/combatMath.js');
+const strike={power:100,multiplier:1,damageType:'physical',targetDefense:75,targetMagicDefense:0,armorPenetration:0};
+assert.equal(damageValue(strike),50);
+assert.equal(damageValue({...strike,armorPenetration:75}),100);
+assert.equal(damageValue({...strike,damageType:'true',extraDamageMultiplier:.5}),50);
+assert.equal(damageValue({...strike,damageType:'fire',targetMagicDefense:90,targetResistances:{fire:20}}),40);
+const playerHit={...strike,hits:1,mainHits:1,accuracy:100,evasion:0,critChance:25,critDamage:150};
+assert.deepEqual(playerStrikes(playerHit,()=>.1),[{hit:true,critical:true,damage:75}]);
+assert.deepEqual(playerStrikes({...playerHit,invulnerable:true},()=>0),[{hit:false,critical:false,damage:0}]);
+assert.equal(playerStrikes({...playerHit,guaranteed:true,invulnerable:true},()=>.7)[0].hit,false);
+const enemy={power:100,attackMultiplier:1,levelScale:1,enrage:1,modeMultiplier:1,mitigation:.5,resistance:20,damageTaken:1,evasion:0,critChance:25};
+assert.deepEqual(enemyStrike(enemy,()=>.1),{damage:60,evaded:false,critical:true});
+assert.deepEqual(enemyStrike(enemy,()=>.99),{damage:0,evaded:true,critical:false});
+assert.equal(handleCombatMath({method:'POST',body:{kind:'damage',context:{...strike,power:-1}}}).status,400);
+assert.equal(handleCombatMath({method:'POST',body:{kind:'flee',context:{}}},()=>.64).body.result,true);
+assert.equal(handleCombatMath({method:'POST',body:{kind:'flee',context:{}}},()=>.65).body.result,false);
+console.log('Combat: native damage, resistance, accuracy, crits, invulnerability and flee math OK');

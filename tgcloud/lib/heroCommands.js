@@ -1,6 +1,7 @@
 // Pure domain transitions. No network/storage side effects. The caller commits a whole command or nothing.
 import {catalog,classes} from './recipeCatalog.js';
 import {gatherCommand,gatherKinds} from './gatherCommands.js';
+import {fishingCommand,fishingKinds} from './fishingCommands.js';
 const recipes={alchemy:new Map(catalog.alchemy.map(r=>[r.id,r])),craft:new Map(catalog.crafting.map(r=>[r.id,r]))};
 const gear=new Set(['weapon','offhand','helmet','armor','pants','gloves','boots','amulet','ring','belt','cloak','artifact']);
 const retorts=[['common','Реторта ученика',1,10,1],['uncommon','Усиленная реторта',10,20,2],['rare','Кристальная реторта',25,35,3],['epic','Руническая реторта',50,55,4],['legendary','Реторта великого алхимика',80,80,5]];
@@ -44,6 +45,7 @@ function add(bag,item,limit) {
 export function executeHeroCommand(save,command,{random=Math.random,id=()=>crypto.randomUUID(),now=Date.now(),premium=false}={}) {
   const p=save?.player;if(!p||!Array.isArray(p.inventory)||!Number.isSafeInteger(p.maxInventorySlots)||p.maxInventorySlots<1||p.maxInventorySlots>10000)return fail('Некоректне збереження героя.');
   const kind=command?.kind;
+  if(fishingKinds.has(kind))return fishingCommand(save,command,{random,id,now});
   if(gatherKinds.has(kind))return gatherCommand(save,command,{random,id,now,premium});
   const r=recipes[kind]?.get?.(command.recipeId);
   if(!r)return fail('Невідомий рецепт.');

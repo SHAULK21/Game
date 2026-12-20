@@ -5,6 +5,7 @@ import {pruneWorld, clampProfileSync, syncCanonicalProfile} from '../lib/mainten
 import {drainDeliveries, sendPremiumWelcome} from '../lib/deliveryWorker.js';
 import {handleSocialRequest} from '../lib/social.js';
 import {handleCloudSave,savedReceiptIds} from '../lib/cloudSave.js';
+import {handleCombatMath} from '../lib/combatMath.js';
 import {seasonHook} from '../lib/season.js';
 import {charId, slotDenied, syncAccount, handleChars, realOf, deleteHero} from '../lib/alts.js';
 
@@ -31,6 +32,7 @@ async function handle(input, ctx) {
   if (input && 'char' in input) { input = {...input}; delete input.char; }
   if (JSON.stringify(input || {}).length > 1126400) return {status: 413, body: {error: 'Слишком большой запрос.'}};
   const at = Date.now();
+  if(input?.path==='/api/ae-combat/math')return handleCombatMath(input);
   // Admin: the bot's public profile (name, short description, description) — what people see before pressing «Start»
   if (input?.path === '/api/admin/bot-profile' && user.id === ADMIN_TELEGRAM_ID) {
     const b = input.body || {}, out = {};
