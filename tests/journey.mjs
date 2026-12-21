@@ -224,3 +224,24 @@ assert.equal(handleCombatMath({method:'POST',body:{kind:'damage',context:{...str
 assert.equal(handleCombatMath({method:'POST',body:{kind:'flee',context:{}}},()=>.64).body.result,true);
 assert.equal(handleCombatMath({method:'POST',body:{kind:'flee',context:{}}},()=>.65).body.result,false);
 console.log('Combat: native damage, resistance, accuracy, crits, invulnerability and flee math OK');
+// A manual mining swing now synchronizes and commits in one revision; old commands remain compatible.
+const combinedBase={...mineSave,player:{...mineSave.player,userId:'705',id:'mine-705',stamina:50},engineFishing:{catches:99}};
+const initial=await handleCloudSave({path:'/api/ae-save',method:'POST',body:{data:JSON.stringify(combinedBase),baseRev:0,device:'test'}},'705',false,0);
+assert.equal(initial.status,200);
+const mkCombined=(baseRev,save,device='test')=>({path:'/api/ae-save/command',method:'POST',body:{operationId:crypto.randomUUID(),baseRev,hero:'mine-705',resetVersion:0,device,command:{kind:'mine',recipeId:'ore_coal'},syncData:JSON.stringify(save)}});
+const incoming={...combinedBase,player:{...combinedBase.player,stamina:53,gold:100010},engineReceipts:[{id:'fake'}]};
+const combined=mkCombined(1,incoming);
+const both=await Promise.all([handleCloudSave(combined,'705',false,0),handleCloudSave(combined,'705',false,0)]);
+assert.ok(both.every(x=>x.status===200));assert.ok(both.some(x=>x.body.replayed));
+assert.equal(both[0].body.rev,2);assert.equal(both[1].body.rev,2);
+const afterCombined=JSON.parse(both[0].body.data);
+assert.equal(afterCombined.player.stamina,50);assert.equal(afterCombined.player.gold,100010);assert.equal(afterCombined.engineReceipts.length,1);
+assert.equal((await handleCloudSave(mkCombined(1,incoming),'705',false,0)).status,409);
+assert.equal((await handleCloudSave(mkCombined(2,{...afterCombined,player:{...afterCombined.player,stamina:0}}),'705',false,0)).status,422);
+assert.equal((await handleCloudSave(mkCombined(2,{...afterCombined,player:{...afterCombined.player,userId:'999'}}),'705',false,0)).status,403);
+const switchDevice=await handleCloudSave(mkCombined(2,afterCombined,'other'),'705',false,0);
+assert.equal(switchDevice.status,200);assert.equal(switchDevice.body.rev,3);
+const previousDevice=await handleCloudSave({path:'/api/ae-save?bak=1'},'705',false,0);
+assert.equal(previousDevice.body.rev,2);
+assert.equal(JSON.parse(previousDevice.body.data).player.stamina,50);
+console.log('Fast mining: single revision, concurrent retry, resource validation, conflict and device backup OK');

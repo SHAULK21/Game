@@ -2075,14 +2075,15 @@ import {installJourney} from "./journey-v5.js";
     cloudBusy=true;cloudReady=false;
     const release=existingLock?()=>{}:B()?.busy?.()||(()=>{});
     const overlay=cloudOverlay('Зберігаємо результат дії…');
-    if(p.command.kind.startsWith('fish-')){overlay.style.display='none';setTimeout(()=>{if(overlay.isConnected)overlay.style.display=''},650)}
+    if(p.command.kind==='mine'||p.command.kind.startsWith('fish-')){overlay.style.display='none';setTimeout(()=>{if(overlay.isConnected)overlay.style.display=''},p.command.kind==='mine'?1000:650)}
     try{
-      const {before:_before,...request}=p;let timeout;const r=await Promise.race([cloudApi('/api/ae-save/command','POST',request),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),15000)})]).finally(()=>clearTimeout(timeout));
+      const {before:_before,combined,...request}=p;if(combined)request.syncData=_before;let timeout;const r=await Promise.race([cloudApi('/api/ae-save/command','POST',request),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('timeout')),15000)})]).finally(()=>clearTimeout(timeout));
       if(key!==heroCommandKey()||String(me()?.id)!==hero)return commandFail('Герой змінився.');
       if(typeof r.data!=='string')throw Error('Відсутнє підтверджене збереження.');
       const after=JSON.parse(r.data), before=JSON.parse(p.before);
       if(p.command.kind.startsWith('fish-')&&Number.isFinite(r.details?.serverNow)&&!r.replayed){const offset=r.details.serverNow-Date.now();window.__aethServerNow=()=>Date.now()+offset;}
       if(String(after.player?.id)!==hero)throw Error('Герой змінився.');
+      if(combined)cloudForce=false;
       if(recovering||r.replayed||r.rev!==r.commandRev){
         // The old page may have applied a result already. Restore once rather than applying a delta again.
         localStorage.setItem(SAVE_KEY(),r.data);
@@ -2096,7 +2097,7 @@ import {installJourney} from "./journey-v5.js";
       setTimeout(()=>{try{B()?.flushProgress?.()}catch{}},150);
       return {success:r.details?.outcome!==false,message:r.message,...r.details};
     }catch(e){
-      if(e.status===422||e.status===400){forgetHeroCommand();cloudReady=true;overlay.remove();return commandFail(e.message)}
+      if(e.status===422||e.status===400||e.status===403){forgetHeroCommand();cloudReady=true;overlay.remove();return commandFail(e.message)}
       if(e.status===409){forgetHeroCommand();overlay.remove();cloudReady=true;setTimeout(cloudInit,100);return commandFail(e.message)}
       commandRetry(p,overlay);return commandFail('Результат ще невідомий. Повтори команду.');
     }finally{release();cloudBusy=false;}
@@ -2105,17 +2106,18 @@ import {installJourney} from "./journey-v5.js";
     if(!cloudReady||cloudBusy||!B()?.canAct?.()||(!['equip','unequip','lock','sell','disassemble'].includes(kind)&&me()?.worldPlace!=='settlement'))return commandFail('Дочекайся синхронізації та повернися в поселення.');
     if(readHeroCommand())return resumeHeroCommand(readHeroCommand(),true);
     cloudBusy=true;cloudReady=false;const release=B()?.busy?.()||(()=>{});const overlay=cloudOverlay('Синхронізуємо героя…');
-    if(kind.startsWith('fish-')){overlay.style.display='none';setTimeout(()=>{if(overlay.isConnected)overlay.style.display=''},650)}
+    if(kind==='mine'||kind.startsWith('fish-')){overlay.style.display='none';setTimeout(()=>{if(overlay.isConnected)overlay.style.display=''},kind==='mine'?1000:650)}
     try{
       B()?.flushProgress?.();const raw=localStorage.getItem(SAVE_KEY()),save=JSON.parse(raw);
       if(!save?.player||String(save.player.id)!==String(me()?.id))throw Error('Герой ще завантажується.');
       let rev=Number(localStorage.getItem(cKey('rev')))||0;
-      {
+      const combined=kind==='mine'&&rev>0;
+      if(!combined){
         const r=await cloudApi('/api/ae-save','POST',{baseRev:rev,device:deviceId,data:raw,...(cloudForce?{force:true}:{})});
         rev=r.rev;cloudForce=false;localStorage.setItem(cKey('rev'),String(rev));localStorage.setItem(cKey('sig'),progressSig(raw));
       }
-      const p={operationId:crypto.randomUUID(),baseRev:rev,resetVersion:Number(save.resetVersion||0),hero:String(save.player.id),device:deviceId,command:{kind,recipeId,...(kind==='upgrade'?{protected:options.protected===true}:kind.startsWith('fish-')&&Number.isSafeInteger(options.step)?{step:options.step}:{})},before:raw};
-      // Do not send the client snapshot back as part of the command; it is retained locally only for reconciliation.
+      const p={operationId:crypto.randomUUID(),baseRev:rev,resetVersion:Number(save.resetVersion||0),hero:String(save.player.id),device:deviceId,command:{kind,recipeId,...(kind==='upgrade'?{protected:options.protected===true}:kind.startsWith('fish-')&&Number.isSafeInteger(options.step)?{step:options.step}:{})},before:raw,...(combined?{combined:true,...(cloudForce?{force:true}:{})}:{})};
+      // Mining folds the existing snapshot synchronization into the same revision-checked write.
       saveHeroCommand(p);overlay.remove();
       return await resumeHeroCommand(p,false,true);
     }catch(e){

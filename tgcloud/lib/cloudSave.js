@@ -109,13 +109,38 @@ async function runHeroCommand(input,me,row,resetVersion,commandContext) {
     return {status:200,body:{...meta(row),data:JSON.stringify(save),message:receipt.message,details:receipt.details,replayed:true,commandRev:receipt.rev}};
   }
   if(Number(row.rev)!==b.baseRev)return bad(409,'Збереження змінилося на іншому пристрої.',{conflict:true,...meta(row)});
+  // Mining combines the existing snapshot synchronization and the roll into one CAS.
+  // Validate the snapshot exactly as the separate upload would; never trust its receipts.
+  const combined=command.kind==='mine'&&typeof b.syncData==='string';
+  if(b.syncData!==undefined&&!combined)return bad(400,'Некоректна синхронізація.');
+  const device=String(b.device||row.device||'').slice(0,40);
+  if(combined){
+    if(!b.syncData||b.syncData.length>MAX)return bad(400,'Некоректне збереження.');
+    let incoming;try{incoming=JSON.parse(b.syncData)}catch{return bad(400,'Пошкоджене збереження.')}
+    if(String(incoming?.player?.userId)!==me||String(incoming.player?.id)!==b.hero)return bad(403,'Це збереження іншого героя.');
+    if(Number(incoming.resetVersion||0)!==b.resetVersion)return bad(409,'Герой змінився.',{conflict:true,...meta(row)});
+    if((Number(incoming.player.level)||1)<(Number(row.level)||1)&&!b.force)return bad(409,'Рівень героя змінився.',{conflict:true,lower:true,...meta(row)});
+    delete incoming.engineReceipts;delete incoming.engineFishing;
+    if(Array.isArray(save.engineReceipts))incoming.engineReceipts=save.engineReceipts;
+    if(save.engineFishing){incoming.engineFishing=save.engineFishing;incoming.player.fishing=save.engineFishing;}
+    save=incoming;
+  }
   const result=executeHeroCommand(save,command,commandContext);
   if(!result.success)return bad(422,result.message);
-  const rev=Number(row.rev)+1,now=new Date().toISOString(),device=String(b.device||row.device||'').slice(0,40);
+  const rev=Number(row.rev)+1,now=new Date().toISOString();
   save.player=result.player;Object.assign(save,result.savePatch||{});save.engineReceipts=[...(save.engineReceipts||[]).slice(-63),{id:op,fingerprint,message:result.message,details:result.details,rev}];
   const data=JSON.stringify(save);
   if(data.length>MAX)return bad(422,'Збереження переповнене. Звільни місце в сумці.');
-  const write=await db.run('UPDATE cloud_saves SET rev=rev+1, saved_at=:t, device=:d, data=:x WHERE user_id=:u AND rev=:cur RETURNING rev',{':t':now,':d':device,':x':encodeDocument(data),':u':me,':cur':b.baseRev});
+  // A different device or intentional level reduction still retains the previous save.
+  const level=Math.max(1,Math.min(999,Number(save.player.level)||1)),name=String(save.player.name||'').slice(0,40);
+  if(combined&&(row.device!==device||level<(Number(row.level)||1)||b.force)){
+    await db.run(`INSERT INTO cloud_saves (user_id,rev,saved_at,device,level,hero_name,data)
+      SELECT :bak,rev,saved_at,device,level,hero_name,data FROM cloud_saves WHERE user_id=:u AND rev=:cur
+      ON CONFLICT(user_id) DO UPDATE SET rev=excluded.rev,saved_at=excluded.saved_at,device=excluded.device,
+      level=excluded.level,hero_name=excluded.hero_name,data=excluded.data WHERE excluded.rev>cloud_saves.rev`,
+      {':bak':me+'#bak',':u':me,':cur':b.baseRev});
+  }
+  const write=await db.run('UPDATE cloud_saves SET rev=rev+1, saved_at=:t, device=:d, level=:l, hero_name=:n, data=:x WHERE user_id=:u AND rev=:cur RETURNING rev',{':t':now,':d':device,':l':level,':n':name,':x':encodeDocument(data),':u':me,':cur':b.baseRev});
   if(write.rowsAffected!==1){const current=await db.get('SELECT rev,saved_at,device,level,hero_name,data FROM cloud_saves WHERE user_id=:u',{':u':me});if(current&&Number(current.rev)>b.baseRev){
     let latest;try{latest=JSON.parse(decodeDocument(current.data))}catch{}
     const got=latest?.engineReceipts?.find(x=>x.id===op);
